@@ -25,6 +25,13 @@
           "Microsoft.Xna.Framework.Content.SpriteFontReader": 1,
           "Microsoft.Xna.Framework.Content.TextureCubeReader": 1
         }
+      },
+      "satelliteAssemblies": {
+        "de-DE/IloMilo.resources.dll": "3c740900fca611ebe380f22a13377e4a2451daff3fa98a0eb0f977c4d618fd36",
+        "es-ES/IloMilo.resources.dll": "0cbfcf54d3565ddff5d19d56ad2d7415e75142faf9c2df807e63041ea46704b2",
+        "fr-FR/IloMilo.resources.dll": "2c47ecd459811e9902bb4645ce48c4ea1ff19b6966f75b3277d285e7d72ae286",
+        "it-IT/IloMilo.resources.dll": "d22760768ece9e81a664ba1437c1cba05407fa39e9ca04ee6eb5585ff9be01db",
+        "sv-SE/IloMilo.resources.dll": "a716714e6d34207263c0ae649b7cd8d9cd3421d210a839b264e4aea9f8c79eb2"
       }
     }
   ]

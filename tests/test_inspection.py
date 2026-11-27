@@ -66,6 +66,27 @@ class InspectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Duplicate/case-colliding"):
                     inspector.verify_archive(self.xap, manifest)
 
+    def test_conflicting_prefixes_rejected(self):
+        for names in (("Content/a", "content/b"), ("Content", "Content/a"),
+                      ("Cafe\u0301/a", "Caf\u00e9/b")):
+            with self.subTest(names=names):
+                manifest = self.fixture([("Fixture.dll", b"authored bytes"), *[(name, b"data") for name in names]])
+                with self.assertRaisesRegex(ValueError, "conflicting ZIP destination"):
+                    inspector.verify_archive(self.xap, manifest)
+
+    def test_zip_symlink_rejected(self):
+        manifest = self.fixture([("Fixture.dll", b"authored bytes")])
+        link = zipfile.ZipInfo("link")
+        link.create_system = 3
+        link.external_attr = 0o120777 << 16
+        with zipfile.ZipFile(self.xap, "a") as archive:
+            archive.writestr(link, "target")
+        version = manifest["versions"][0]
+        version.update(xapSha256=inspector.sha(self.xap.read_bytes()), zipEntries=2,
+                       nonemptyFiles=2, uncompressedBytes=version["uncompressedBytes"] + len("target"))
+        with self.assertRaisesRegex(ValueError, "Unsafe ZIP entry type"):
+            inspector.verify_archive(self.xap, manifest)
+
     def test_missing_or_changed_assembly_rejected(self):
         manifest = self.fixture([("Fixture.dll", b"authored bytes")])
         manifest["versions"][0]["assemblies"]["Fixture.dll"] = "0" * 64

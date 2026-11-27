@@ -1,6 +1,6 @@
 # ilomilo MonoGame mobile implementation plan with future Quest support
 
-Date: 2026-11-19. Status as of 2026-11-27. Stages 0 and 1 are complete. Desktop and iPhone smoke runs passed, with Sideloadly used to install the iPhone app. Next is Stage 2, deterministic preparation and ABI validation for the iOS port.
+Date: 2026-11-19. Status as of 2026-11-27. Stages 0 through 2 are complete. DesktopGL and iOS preparation passed with all known ABI gaps recorded. Next is Stage 3, the compatibility bridge and guarded patches.
 
 Architecture revision: 2026-11-21. The mobile release scope covers iOS and Android. Standalone Meta Quest 3 is a future target that informs runtime boundaries now.
 
@@ -40,8 +40,8 @@ Preserve the sister project's complete top-level split. Create executable projec
 README.md
 LICENSE
 .gitignore
-dev.ps1                            # inspect-game implemented; other commands planned
-IlomiloPort.sln                     # planned authored solution
+dev.ps1                            # inspect-game and prepare-game implemented
+IlomiloPort.sln                     # authored solution
 global.json                        # selected and pinned SDK
 Directory.Build.props              # shared build settings
 assets/                            # authored host and installer artwork
@@ -77,8 +77,7 @@ tools/
   extract_xap.py                   # optional developer extractor
   inspect_assembly/                # metadata inventory
   inspect_il/                      # targeted read-only IL inspection
-  abi_check/                      # full-signature compatibility validation
-  prepare-cli/                     # local preparation command
+  prepare-cli/                     # managed assembly preparation and ABI validation
   content-probe/                   # per-platform content loading probe
   content-prepare/                 # local content conversion command
   audio-converter/                 # only if a dedicated converter is needed
@@ -192,6 +191,8 @@ See the [smoke host build and device guide](../../foundation/smoke-hosts.md) and
 
 #### Stage 2 Implement deterministic preparation and ABI validation
 
+Complete as of 2026-11-27. Both targets passed exact-input, determinism, rollback and ABI checks. The matching reports identify 96 explained Stage 3 diagnostics per target and zero unexplained references. The outputs carry deferred ABI status pending the bridge and guarded patches. See the [preparation guide](../../foundation/preparation.md) and [ABI checks](../../compatibility/stage2-abi.md).
+
 Adapt extraction and preparation tools for all three assemblies and localization satellites. Reject archive traversal, duplicate/case-colliding destinations, excessive expansion, missing files and hash mismatches. Preserve immutable originals, use temporary staging, and publish complete prepared versions atomically. Key caches by input, patch set, tools and destination framework identities.
 
 Retarget old framework references for DesktopGL and iOS and report every unresolved type/member before attempting game startup. Implement synthetic fixtures for generic methods, nested types, virtual overrides, enum/value types, cross-assembly references, and references that differ between targets. Inventory static constructors and reflection/content reader activation paths that need runtime validation.
@@ -294,7 +295,7 @@ A standalone Quest 3 trace must demonstrate authored stereo rendering, one simul
 
 ## Planned developer commands
 
-Preserve the sister project's dot-sourced `. ./dev.ps1` workflow. `inspect-game` is implemented in Stage 0; the remaining commands below are planned interfaces. Add cross-platform shell entry points for iOS/Mac operations where needed.
+Preserve the sister project's dot-sourced `. ./dev.ps1` workflow. Stage 0 implemented `inspect-game` and Stage 2 added `prepare-game`. The remaining commands are planned interfaces. Add cross-platform shell entry points for iOS/Mac operations where needed.
 
 | Command | Expected behavior |
 | --- | --- |

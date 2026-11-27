@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -150,7 +151,10 @@ def level_info(data, offset):
 
 
 def verify_archive(xap, manifest):
-    data = xap.read_bytes()
+    with xap.open("rb") as stream:
+        data = stream.read(128 * 1024 * 1024 + 1)
+    if len(data) > 128 * 1024 * 1024:
+        raise ValueError("XAP exceeds the supported compressed size limit")
     digest = sha(data)
     matches = [v for v in manifest["versions"] if v["xapSha256"] == digest]
     if len(matches) != 1:
@@ -159,15 +163,29 @@ def verify_archive(xap, manifest):
     archive = zipfile.ZipFile(io.BytesIO(data))
     entries = archive.infolist()
     seen = set()
+    destinations = {}
     for entry in entries:
         # ZipInfo normalizes Windows backslashes in filename; validate the raw
         # central-directory spelling before using its normalized view.
         name = entry.orig_filename
         path = PurePosixPath(name)
-        if (not name or "\\" in name or path.is_absolute() or ".." in path.parts
-                or ":" in name or any(p in ("", ".") for p in name.rstrip("/").split("/"))):
+        parts = name.removesuffix("/").split("/")
+        if (not name or "\\" in name or path.is_absolute()
+                or any(ord(c) < 32 or c in ':<>"|?*' for c in name)
+                or any(not p or p.endswith((" ", ".")) or
+                       re.fullmatch(r"CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]", p.split(".")[0], re.I)
+                       for p in parts)):
             raise ValueError(f"Unsafe ZIP path: {name!r}")
-        key = name.rstrip("/").casefold()
+        kind = (entry.external_attr >> 16) & 0o170000
+        if kind not in (0, 0o040000 if entry.is_dir() else 0o100000):
+            raise ValueError(f"Unsafe ZIP entry type: {name!r}")
+        for i in range(1, len(parts) + 1):
+            spelling = "/".join(parts[:i])
+            key = unicodedata.normalize("NFC", spelling).casefold()
+            is_directory = i < len(parts) or entry.is_dir()
+            candidate = (spelling, is_directory)
+            if destinations.setdefault(key, candidate) != candidate:
+                raise ValueError(f"Duplicate/case-colliding or conflicting ZIP destination: {name!r}")
         if key in seen:
             raise ValueError(f"Duplicate/case-colliding ZIP path: {name!r}")
         seen.add(key)
@@ -177,7 +195,7 @@ def verify_archive(xap, manifest):
     expected = (version["zipEntries"], version["nonemptyFiles"], version["uncompressedBytes"])
     if actual != expected:
         raise ValueError(f"ZIP inventory mismatch: {actual}, expected {expected}")
-    for name, expected_hash in version["assemblies"].items():
+    for name, expected_hash in (version["assemblies"] | version.get("satelliteAssemblies", {})).items():
         if sha(archive.read(name)) != expected_hash:
             raise ValueError(f"Assembly hash mismatch: {name}")
     return archive, version

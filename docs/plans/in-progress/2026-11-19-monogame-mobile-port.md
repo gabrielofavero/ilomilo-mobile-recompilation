@@ -1,17 +1,17 @@
 # ilomilo MonoGame mobile implementation plan with future Quest support
 
-Date: 2026-11-19. Status: in progress as of 2026-11-21; Stage 0 complete. Stage 1 is next.
+Date: 2026-11-19. Status as of 2026-11-27. Stages 0 and 1 are complete. Desktop and iPhone smoke runs passed, with Sideloadly used to install the iPhone app. Next is Stage 2, deterministic preparation and ABI validation for the iOS port.
 
-Architecture revision: 2026-11-21. Android and iOS remain the release scope; standalone Meta Quest 3 is a future target that informs framework selection and runtime boundaries now.
+Architecture revision: 2026-11-21. The mobile release scope covers iOS and Android. Standalone Meta Quest 3 is a future target that informs runtime boundaries now.
 
-Port the supplied Windows Phone ilomilo XAP to Android and iOS using MonoGame. Keep the original compiled gameplay implementation, prepare it locally from the player's XAP, and adapt platform dependencies through authored bridges and guarded assembly rewriting. Use a desktop host to diagnose compatibility problems, while testing both mobile targets early.
+Complete the iOS port through full gameplay, physical-device validation, and a documented installation workflow before resuming Android work. Use DesktopGL to diagnose compatibility problems during iOS development. Keep the original compiled gameplay implementation, prepare it locally from the player's XAP, and adapt platform dependencies through authored bridges and guarded assembly rewriting. Reuse the shared implementation when bringing up Android.
 
 ## Scope and decisions
 
 - Match the sister Z0MB1ES recompilation project's top-level folder structure and `Port.*` project naming.
 - Use GNU GPL version 2 for authored port code, matching the sister project. Copy its `LICENSE` unchanged. Preserve attribution for reused tools and the separate licenses of MonoGame, Mono.Cecil, codecs, and other dependencies. This does not relicense original game material.
 - Keep all three original game assemblies, localization satellites, and assets local. Do not commit decompiled source or prepared game binaries. Preserve original input bytes and produce separate versioned outputs.
-- Use MonoGame platform packages as the provisional desktop, Android, and iOS baseline. Evaluate KNI and a narrow MonoGame/OpenXR integration in Stage 1A before locking the framework architecture. FNA and FNA.NET are comparison candidates, not planned dependencies; reopen that choice only with stronger device evidence. Keep framework implementations isolated by host/build target.
+- Use MonoGame for DesktopGL and iOS first, then validate the Android backend during the Android phase. Evaluate KNI and a narrow MonoGame/OpenXR integration in the future Quest probe. Keep framework implementations isolated by host/build target.
 - Design for future standalone Quest 3 VR. PC streaming through Quest Link, a normal Android app displayed in a headset window, and an immersive standalone application are different targets. Only the last establishes the intended future VR path. Full VR gameplay and Quest release packaging belong to a later plan.
 - Preserve original gameplay, progression, touch interaction, music, and saves. Desktop keyboard, mouse, and controller support serves development; enhanced artwork, new levels, and unrelated features are deferred.
 - Start with one exact supported XAP. Additional releases require independent fingerprints and compatibility checks.
@@ -115,22 +115,22 @@ flowchart LR
 
 Treat assembly compatibility as an exact contract: inheritance, member signatures, generic arguments, value types, interfaces, and assembly scopes must resolve against the destination runtime and selected framework package (MonoGame by default). Retarget `WPGame`, `IloMilo`, and `SkinnedModel` together, including relevant references and embedded content type names. Account for localized satellite loading and any strong-name validation policy. Namespace or type-name matching alone is insufficient.
 
-Use shared bridge and hook source, compiled for each framework target. Select one tested MonoGame release across targets where packages permit it. The upstream `3.8.6.1` release is a candidate; Stage 1 must confirm package availability and the compatible SDK/workload combination before writing exact pins. The sister project's .NET 10 setup is a starting reference, not an automatic toolchain requirement.
+Use shared bridge and hook source, compiled for each framework target. Stage 1 established MonoGame `3.8.6.1` as the DesktopGL and iOS smoke baseline and built the initial Android APK with the same version. Prefer one tested release across targets where packages permit it. See the [smoke host guide](../../foundation/smoke-hosts.md) for the toolchain pins.
 
 ## Framework choice with Quest 3 in view
 
-The following is a source-based assessment as of 2026-11-21, not a claim of successful local builds or headset execution. Recommendations are engineering judgments; Stage 1A must supply device evidence.
+The following framework assessment reflects the sources reviewed on 2026-11-21. The future Quest probe will supply headset evidence.
 
 | Option | Evidence and implications | Decision for this plan |
 | --- | --- | --- |
-| Upstream MonoGame | Officially supports Android and iOS. Its May 2026 board minutes leave OpenXR integration to community enabling work rather than an embedded framework feature. Mobile support alone does not provide XR frame scheduling, tracking, or swapchains. | Retain as the mobile baseline while testing the required extension points early. |
+| Upstream MonoGame | Officially supports Android and iOS. Its May 2026 board minutes leave OpenXR integration to community enabling work rather than an embedded framework feature. Mobile support alone does not provide XR frame scheduling, tracking, or swapchains. | Use for the mobile ports and validate the presentation seams during iOS bring-up. |
 | KNI (`kniEngine/kni`) | A MonoGame/XNA Touch derivative advertising mobile and native Oculus VR/AR support. Its changelog records a native Oculus backend, an XR library, and recent LibOXR updates. It also records assembly splits/renames and shader-format changes. | Primary fork candidate for the Quest experiment. Verify exact OpenXR implementation, current .NET iOS tooling, native dependencies, licenses, XNB readers and full ABI compatibility before selecting it. Its platform list does not prove this imported game works. |
 | Upstream FNA | Official documentation excludes Android support. Existing sister-project reuse is valuable, but does not establish an upstream standalone Quest route. | No framework switch for VR alone. |
 | FNA.NET (`FNA-NET/FNA`) | An independent FNA fork advertising ARM64 Android OpenGL/Vulkan and Apple support. That establishes a candidate mobile backend, not a validated OpenXR integration. | Fallback research option if measured compatibility favors it; it still needs a Quest host, graphics interop and device validation. |
-| MonoGame plus authored OpenXR adapter | Khronos `hello_xr` and Meta's native SDK provide implementation references. C# bindings such as Silk.NET expose API calls, but do not integrate MonoGame's device, game loop or render targets. | Prefer a small adapter and, only where needed, a narrowly maintained framework patch/fork. Prove GPU texture transfer or swapchain binding, state restoration and frame ownership on Android before committing. |
+| MonoGame plus authored OpenXR adapter | Khronos `hello_xr` and Meta's native SDK provide implementation references. C# bindings such as Silk.NET expose API calls, but do not integrate MonoGame's device, game loop or render targets. | Prefer a small adapter with narrowly scoped framework patches where needed. Prove GPU texture transfer or swapchain binding, state restoration and frame ownership on standalone Quest before selecting its backend. |
 | StereoKit / MonoXR | StereoKit provides C#/OpenXR and Quest support but is a separate renderer/API rather than an XNA binary replacement. MonoXR currently documents a Windows D3D11 overlay implementation. | Useful reference material; neither is a demonstrated drop-in standalone Quest backend for these assemblies. |
 
-Prefer one framework family across hosts if it passes the mobile and Quest gates. A separate KNI-based Quest host remains possible, with separately prepared assemblies, content, bridges and ABI reports. Do not load MonoGame and KNI as interchangeable XNA type providers in one process. Do not undertake a custom XNA implementation: replacing content readers, effects, skinning and graphics semantics would greatly expand the preservation work.
+Prefer one framework family across hosts when it meets each host's acceptance criteria. Select the Quest backend during the Quest probe. A separate KNI-based Quest host remains possible, with separately prepared assemblies, content, bridges and ABI reports. Do not load MonoGame and KNI as interchangeable XNA type providers in one process. Do not undertake a custom XNA implementation: replacing content readers, effects, skinning and graphics semantics would greatly expand the preservation work.
 
 ### Runtime seams required for future VR
 
@@ -172,9 +172,11 @@ Keep copied authored code self-contained in this workspace. Do not require the s
 
 ## Ordered implementation stages
 
-Run stages in order, including Stage 1A between Stages 1 and 2. Each stage ends with an implementation-log entry containing commands, tool/input identities, results, remaining failures, and the next experiment. Use focused tests for compatibility and data integrity; avoid tests that merely repeat configuration values. A stage can record successful static checks while leaving its device gate open, but cannot be marked complete until its stated acceptance passes.
+Complete the iOS phase through Stage 9 before starting Android Stage 10. The Quest probe follows the mobile phases and has its own acceptance criteria. Each stage ends with an implementation-log entry containing commands, tool/input identities, results, remaining failures, and the next experiment. Use focused tests for compatibility and data integrity. Mark each stage complete when its stated acceptance criteria pass.
 
-### Stage 0 Establish evidence and supported input
+### iOS full port
+
+#### Stage 0 Establish evidence and supported input
 
 Status: complete, 2026-11-21. Delivered the [inspection workflow](../../foundation/inspection.md), [behavior evidence](../../records/behavior-evidence.md), and [feature matrix](../../records/feature-matrix.md). All eight DLLs and 63 templates are inventoried; data/IL classify 61 puzzle candidates and two train finale scenes. Repeatability, input integrity, unsupported-input rejection and ignore rules are checked by `python tests/check_stage0.py`. The connected original Windows Phone boots, but ilomilo does not launch; behavioral comparisons remain open and are not required to close this static-inspection stage.
 
@@ -182,31 +184,21 @@ Create machine-readable `config/supported-versions.json` from the fingerprints a
 
 Acceptance: inspection reproduces the recorded inventory without executing or changing original game code; a modified or unsupported XAP is rejected clearly; every proprietary output remains ignored. Record whether an original phone/emulator is available as a behavioral reference.
 
-### Stage 1 Bootstrap MonoGame and platform smoke hosts
+#### Stage 1 Bootstrap MonoGame and verify DesktopGL and iOS smoke hosts
 
-Create the authored solution, SDK pin, build settings, package locks, dependency configuration, and bootstrap instructions. Start with DesktopGL for Windows development and the supported Android/iOS package targets. Prove an authored triangle or textured sprite, a skinned mesh where practical, touch input, and audio on the selected backends. Select exact .NET, MonoGame, Java/Android SDK, and Xcode/iOS workload versions from successful builds. Install toolchains locally where practical instead of changing unrelated global tooling.
+Complete as of 2026-11-27. The solution, SDK pin, build settings, package locks, and bootstrap instructions support the smoke hosts. DesktopGL and the physical iPhone rendered the authored scene, including the sprite and skinned mesh, and played audio. The iPhone also verified touch input. The Android smoke APK built during this work and its physical-device check moves to Stage 10.
 
-Acceptance: a reproducible desktop smoke host runs; Android and iOS smoke projects build with the pinned compatible tools; each physical mobile device renders and produces input/audio evidence. If a Mac or device is unavailable, record the external blocker and leave that target's execution gate open. SDK installation or an emulator screenshot does not establish physical-device support.
+See the [smoke host build and device guide](../../foundation/smoke-hosts.md) and the [implementation log](../../records/implementation-log.md) for the tested pins and remaining execution gates.
 
-### Stage 1A Validate the future Quest architecture before framework lock
-
-Run a bounded authored-code experiment, without attempting a full VR port. First reproduce a native OpenXR sample on standalone Quest 3 with pinned tools and Android ARM64 dependencies. Compare KNI's native Oculus path against the smallest practical MonoGame/OpenXR adapter. Inspect the actual binding/loader and maintained source rather than inferring OpenXR support from an Oculus package name. Prefer an OpenGL ES probe if it matches the proven mobile backend; Vulkan is an option only after the selected framework's Android backend and image interop are demonstrated.
-
-Render an authored animated scene with two asymmetric eye views from one simulation state; include skinned rendering where practical. Exercise offscreen UI and controller ray/button input, and inspect session focus loss, recentering and suspend/resume. Prove framework-to-runtime GPU image submission and identify any framework changes required. Use the Stage 0 IL inventory to specify the original camera/draw hooks and remaining risks; do not claim original-game stereo compatibility from the authored scene alone. When the Stage 6 original-game slice exists, validate those hook assumptions before closing the integration risk.
-
-Record a decision in `docs/foundation/quest-architecture.md`: selected candidate and revisions, mobile/iOS compatibility consequences, framework/native dependency licenses, adapter ownership, required patches, rendering limitations, performance measurements and unresolved gates. Keep Android and iOS as the release requirements. If no Quest device is available, continue reversible mobile work against the seams above, leave the Quest gate open and label the framework choice provisional; desktop PCVR success is useful supporting evidence only.
-
-Acceptance: a standalone Quest 3 trace demonstrates stereo authored rendering, one simulation advance sequence shared by both eyes, GPU image submission, controller actions and session recovery. Record CPU/GPU frame times at a supported refresh rate negotiated with the runtime, with headroom for original gameplay; the display interval is `1000 / refreshHz` ms (about 13.9 ms at 72 Hz or 11.1 ms at 90 Hz). A virtual-screen probe may be an intermediate result, but cannot close the stereo gate. Framework selection is final only when its mobile gates and this architectural probe pass, with the original-game hook risk tracked separately until Stage 6.
-
-### Stage 2 Implement deterministic preparation and ABI validation
+#### Stage 2 Implement deterministic preparation and ABI validation
 
 Adapt extraction and preparation tools for all three assemblies and localization satellites. Reject archive traversal, duplicate/case-colliding destinations, excessive expansion, missing files and hash mismatches. Preserve immutable originals, use temporary staging, and publish complete prepared versions atomically. Key caches by input, patch set, tools and destination framework identities.
 
-Retarget old framework references and report every unresolved type/member before attempting game startup. Implement synthetic fixtures for generic methods, nested types, virtual overrides, enum/value types, cross-assembly references, and references that differ between targets. Inventory static constructors and reflection/content reader activation paths that need runtime validation.
+Retarget old framework references for DesktopGL and iOS and report every unresolved type/member before attempting game startup. Implement synthetic fixtures for generic methods, nested types, virtual overrides, enum/value types, cross-assembly references, and references that differ between targets. Inventory static constructors and reflection/content reader activation paths that need runtime validation.
 
 Acceptance: repeat preparation with identical inputs produces identical gameplay/content bytes; receipts identify all inputs and outputs. The destination ABI check reports no unexplained unresolved references in the complete assembly set. Failed preparation leaves the previous prepared build intact and never executes game code during inspection.
 
-### Stage 3 Implement the compatibility bridge and guarded patches
+#### Stage 3 Implement the compatibility bridge and guarded patches
 
 Map the actual reachable Windows Phone API surface: `PhoneApplicationService` lifecycle, accelerometer events, phone tasks, isolated storage, Xbox gamer services, achievements/leaderboards, and media interactions. Decide per call whether to preserve it through MonoGame, implement an OS adapter, provide an explicit offline equivalent, or remove an unreachable platform flow with a narrowly guarded patch. Inspect trial checks and game entitlement behavior explicitly before adapting service results.
 
@@ -214,7 +206,7 @@ Create `patches/` specifications with original assembly hashes, exact signatures
 
 Acceptance: synthetic bridge contract checks pass; unsupported reachable APIs fail with actionable diagnostics; guarded rewrites reject unexpected method bodies. All game types and their dependencies can load under the desktop runtime without unexplained missing references.
 
-### Stage 4 Prove iOS execution before full gameplay work
+#### Stage 4 Prove iOS execution before full gameplay work
 
 Use the matching MonoGame iOS host and runtime configuration to test loading a small locally prepared IL payload and then the actual ilomilo assembly set. Test reader activation and cross-assembly generic/reflection paths, not only a trivial delegate. For the preferred content-free host, import the XAP after installation, persist the prepared payload, and execute it on a normal launch after a force quit and reboot without a debugger or per-launch JIT service.
 
@@ -222,45 +214,83 @@ Start by investigating the supported .NET interpreter configuration; do not sele
 
 Acceptance: record the exact IPA/runtime identity and physical-device trace for the selected path. The imported-code path must execute persisted ilomilo code after reboot. The personal-build fallback must execute game code included in the compilation inputs. Document the chosen installation workflow and keep any unproven route experimental. Rendering and full gameplay remain later gates.
 
-### Stage 5 Load original content and establish audio conversion
+#### Stage 5 Load original content and establish iOS audio conversion
 
-Probe all 497 XNBs with the appropriate per-platform content manager. Validate phone-specific texture formats, cubemaps, sound encodings, font data, model tags and skinning information, custom level reader layout, and material/animation sidecar paths. Preserve case-sensitive names and external-reference relationships. Use a case-aware resolver only with collision detection and recorded mappings.
+Probe all 497 XNBs with the iOS content manager, using DesktopGL for diagnosis. Validate phone-specific texture formats, cubemaps, sound encodings, font data, model tags and skinning information, custom level reader layout, and material/animation sidecar paths. Preserve case-sensitive names and external-reference relationships. Use a case-aware resolver only with collision detection and recorded mappings.
 
 Reuse XNB bytes that load correctly. Convert only unsupported payloads, recording the original hash, format, conversion, output hash, and destination platform. Do not assume MGCB can rebuild compiled XNBs without source assets. Investigate built-in effect/model deserialization first; recover or replace custom shader content only if the inventory and loading evidence require it.
 
-Inspect/decode all WMA streams and choose a proven MonoGame playback path for each platform. WAV/PCM is a diagnostic baseline; choose streaming music containers/codecs after device playback, memory and seeking tests. Adapt Song references or use a focused music adapter if required. Do not ship QOA without an explicit decoder integration. Keep any reused codec's source and notices as required by its license.
+Inspect and decode all WMA streams and choose a proven MonoGame playback path on iOS. Use WAV/PCM for diagnosis and choose streaming music containers and codecs after device playback, memory, and seeking tests. Adapt Song references or use a focused music adapter if required. Do not ship QOA without an explicit decoder integration. Keep any reused codec's source and notices as required by its license.
 
-Acceptance: every asset either loads or has a documented, tested conversion; required model, animation, font, level and material data render in probes. All 12 songs and 60 sound assets load and play through their intended path. Verify looping, timing, pause/resume, interruption recovery, and bounded audio memory on both mobile targets.
+On a physical iPhone, every asset must load or have a documented, tested conversion. Required model, animation, font, level, and material data must render in probes. Verify playback of all 12 songs and 60 sound assets, including looping, timing, pause and resume, interruption recovery, and bounded audio memory.
 
-### Stage 6 Reach the original menu and one complete level
+#### Stage 6 Reach the original menu and one complete level on iOS
 
 Construct `WPGame.Game1` through a host that preserves original initialization and game-loop behavior. Resolve failures one at a time with exact logs. Verify aspect ratio, viewport, coordinate systems, depth/culling, transparency, skinned animation, lighting, and camera behavior using representative original assets. Add basic desktop mouse/keyboard controls for repeatable diagnosis.
 
-Acceptance: cold launch reaches a stable title/menu, enters a playable level, switches characters, completes the level, and returns through the expected screens. Verify a save and a full process restart. Capture Android and iOS device evidence of this vertical slice before broadening feature coverage. Also verify offscreen presentation and the identified camera/draw seams with the actual original-game slice: rendering must preserve simulation state and allow the view override to reach world effects while UI remains usable. Record unresolved stereo-specific restrictions for the future Quest plan; this check does not require a complete VR adaptation. Record rendering or behavior conclusions as inferred when no original reference exists.
+On a physical iPhone, verify that a cold launch reaches a stable title and menu, enters a playable level, switches characters, completes the level, and returns through the expected screens. Verify a save and a full process restart. Also exercise offscreen presentation and the identified camera and draw hooks with the original-game slice. Rendering must preserve simulation state and allow the view override to reach world effects while the UI stays usable. Record unresolved stereo restrictions for the Quest probe and label rendering or behavior conclusions as inferred when no original reference exists.
 
-### Stage 7 Finish mobile input lifecycle and persistence
+#### Stage 7 Finish iOS input, lifecycle, and persistence
 
-Preserve the original touch model while mapping window coordinates to the game's viewport. Validate multi-touch, gestures, accelerometer use or an explicit alternative, safe areas, high-DPI screens, supported orientations, Android Back, and controller availability. Handle backgrounding, interruptions, focus loss, surface/device recreation, and iOS audio-session changes without duplicate loops or subscriptions.
+Preserve the original touch model while mapping window coordinates to the game's viewport. Validate multi-touch, gestures, accelerometer use or an explicit alternative, safe areas, high-DPI screens, supported orientations, and controller availability. Handle backgrounding, interruptions, focus loss, graphics resource recreation, and iOS audio-session changes without duplicate loops or subscriptions.
 
 Implement atomic app-private saves and durable preferences separately from replaceable imported content. Preserve the original serialization contract where practical. Test corrupt saves, interrupted writes, reimport, app updates, restart and OS termination. Define offline achievement/leaderboard behavior clearly and verify that service changes do not prevent progression.
 
 Acceptance: playable touch controls and correct hit targets on different device sizes; repeated suspend/resume and rotation where supported; audio recovery; successful save/reload after forced termination; import/update retains progress. Logs explain failures without exposing personal device data in committed records.
 
-### Stage 8 Validate the complete game and performance
+#### Stage 8 Validate the complete game and performance on iOS
 
 Expand the feature matrix to all levels, chapters, tutorials, puzzles, collectibles, cutscenes, unlocks, menus and localized flows actually found in this XAP. Validate progression and final completion against available original evidence. Check all five localization satellites and the default language, including font coverage.
 
 Set a concrete performance budget from the original timing configuration and measured representative devices. Record frame-time distribution, peak memory, cold-start/import time, thermal behavior and battery impact. Include demanding animated scenes and long play sessions. Revisit the iOS interpreter/personal-build decision if measured performance misses that budget.
 
-Acceptance: every inventoried feature has a passing result or an explicit release-blocking issue; complete representative start-to-finish progression on both device platforms. A desktop method-preparation sweep or a passing compile does not substitute for mobile execution.
+Record a passing result or an explicit release-blocking issue for every inventoried feature. Complete representative start-to-finish progression on physical iOS hardware and verify the performance budget there.
 
-### Stage 9 Package and rehearse player installation
+#### Stage 9 Package iOS and rehearse player installation
 
-Implement Android's system file picker and a transactional first-launch XAP import with progress, cancellation, failure recovery, and reimport. For iOS, implement the selected Stage 4 workflow: system picker and on-device preparation for the validated import host, or a guided Mac command for a personal compiled IPA. The public importer route needs a working on-device audio converter; invoking a developer-machine FFmpeg process is not a mobile solution.
+Implement the Stage 4 workflow. For the import host, implement the system picker and transactional on-device preparation with progress, cancellation, failure recovery, reimport, and a working on-device audio converter. For the personal compiled IPA, provide a guided Mac command that prepares the player's XAP as part of the build. Document the tested signing and installation steps, including Sideloadly if it is used for the selected workflow.
 
-Provide `build-apk` for personal Android testing, `build-ipa` for the validated iOS route, and public packaging commands with clearly different output locations. Keep personal game-bearing APKs/IPAs and signing keys in ignored `private/`. Public outputs under `out/` must contain only authored host code and permitted dependencies; include dependency notices and the applicable source materials for reused components. Desktop installation is optional after both mobile workflows work.
+Provide `build-ipa` for the validated iOS route. Keep personal game-bearing IPAs and signing keys in ignored `private/`. Package the public host under `out/` if the importer route passes. Public builds must contain only authored host code and permitted dependencies, with dependency notices and applicable source materials for reused components.
 
-Acceptance: a new Android installation and a newly installed iOS build reach gameplay using the documented player workflow, with no hidden dependency on this developer checkout. Rehearse cancellation, wrong XAP, low storage, corrupted import, replacement, and app update. Audit final archives, assemblies, resources and symbols for original game bytes, prepared binaries, signing secrets and personal paths. A signed APK/IPA alone does not pass gameplay acceptance or establish store availability.
+A fresh installation on a physical iPhone must reach gameplay using the documented player workflow without relying on this developer checkout. Rehearse cancellation, wrong XAP, low storage, corrupt input, replacement, and app update as applicable to the selected route. Audit final archives, assemblies, resources, and symbols. Public packages must exclude original game bytes, prepared binaries, signing secrets, and personal paths. Close all iOS release blockers before starting Android.
+
+### Android full port
+
+#### Stage 10 Verify the Android smoke host on hardware
+
+After iOS acceptance, restore the Android toolchain using the smoke host guide and rebuild the locked ARM64 APK. Install it on a physical Android device and record the toolchain, device, rendering, touch, and audio results. The device must display the authored sprite and skinned mesh, respond to touch, and play the test tone before original-game bring-up.
+
+#### Stage 11 Prepare Android assemblies, content, and audio
+
+Reuse the iOS preparation pipeline, guarded patches, bridges, and hooks. Build the framework-facing code against MonoGame's Android package and validate the full assembly set and localization satellites against the Android ABI. Verify execution of the prepared assembly set on a physical device, including content reader activation and cross-assembly generic and reflection paths.
+
+Repeat the Stage 5 content and audio checks on Android. Reuse compatible XNBs and conversions, record any Android-specific conversions, and verify all 12 songs and 60 sound assets with the same playback, interruption, and memory checks.
+
+#### Stage 12 Reach one complete level and finish Android platform integration
+
+Repeat the Stage 6 original-game checks on physical Android hardware, from cold launch through level completion and save/restart. Adapt the Stage 7 input, lifecycle, and persistence work for Android. Validate Android Back, touch across screen sizes, supported orientations, background and resume, audio interruptions, surface recreation, and progress retention after process termination, reimport, and app update.
+
+#### Stage 13 Validate the complete game and performance on Android
+
+Repeat Stage 8 on physical Android hardware. Record Android results for every inventoried feature, localization, and representative start-to-finish progression. Measure frame times, peak memory, cold startup and import times, thermal behavior, and battery impact during sustained play. Resolve all Android release blockers.
+
+#### Stage 14 Package Android and rehearse player installation
+
+Implement Android's system file picker and transactional first-launch XAP import, including progress, cancellation, recovery, reimport, and on-device audio conversion. Provide `build-apk` for personal testing and a public installer build for the validated importer. Keep personal game-bearing packages and signing keys in ignored `private/` and audited public artifacts under `out/`.
+
+A fresh installation on physical Android hardware must reach gameplay through the documented workflow without relying on this developer checkout. Rehearse the Stage 9 import and update failure cases and apply the same public package audit and dependency notice requirements.
+
+### Future Quest architecture probe
+
+#### Stage 15 Validate a standalone Quest backend
+
+Run a bounded experiment with authored code. Reproduce a native OpenXR sample on standalone Quest 3 with pinned tools and Android ARM64 dependencies. Compare KNI's native Oculus path with a small MonoGame/OpenXR adapter. Inspect the binding, loader, and maintained source. Prefer OpenGL ES if it matches the proven mobile backend. Evaluate Vulkan after demonstrating the selected Android backend and its image interop.
+
+Render an authored animated scene with two asymmetric eye views from one simulation state and include skinned rendering where practical. Exercise offscreen UI, controller ray and button input, session focus loss, recentering, and suspend and resume. Verify GPU image submission and identify required framework changes. Use the Stage 0 IL inventory and Stage 6 original-game presentation checks to validate assumptions about camera and draw hooks. Track original-game stereo validation for the later Quest port.
+
+Record the backend decision in `docs/foundation/quest-architecture.md`, including candidate revisions, consequences for the mobile ports, framework and native dependency licenses, adapter ownership, required patches, rendering limitations, performance measurements, and unresolved gates. Leave the Quest gate open if a headset is unavailable.
+
+A standalone Quest 3 trace must demonstrate authored stereo rendering, one simulation update sequence shared by both eyes, GPU image submission, controller actions, and session recovery. Record CPU and GPU frame times at a supported refresh rate with headroom for original gameplay. The display interval is `1000 / refreshHz` ms, about 13.9 ms at 72 Hz or 11.1 ms at 90 Hz. A virtual-screen probe can precede the stereo test.
 
 ## Planned developer commands
 
@@ -272,8 +302,8 @@ Preserve the sister project's dot-sourced `. ./dev.ps1` workflow. `inspect-game`
 | `prepare-game -XapPath <path> -Platform <target>` | Deterministic private preparation for the matching framework. |
 | `build-game -XapPath <path>` | Build authored desktop projects, prepare and verify inputs, then atomically replace `private/run/current/`. |
 | `run-game` | Launch the last successfully staged desktop build with explicit persistent data paths. |
-| `build-apk -XapPath <path>` | Prepare, validate and package a personal Android test APK. |
 | `build-ipa -XapPath <path>` | Build the personal iOS route selected by the execution gate, requiring a compatible Mac/Xcode setup. |
+| `build-apk -XapPath <path>` | Prepare, validate and package a personal Android test APK during the Android phase. |
 | `build-installer -Platform <target>` | Package the implemented public host/importer for that platform. |
 | `audit-release -ArtifactPath <path>` | Check the actual package contents, notices and exclusion rules. |
 
@@ -281,9 +311,9 @@ Once `build-game` exists, require a successful `. ./dev.ps1; build-game` before 
 
 ## Completion criteria
 
-The port is ready for a playable mobile release when both physical Android and iOS devices can install through a documented workflow, run the original game offline, complete the inventoried progression, play music/SFX, preserve progress across restart/update, and recover correctly from platform lifecycle events. Repository and public package audits must exclude original game content and personal signing material. Leave failed device gates open and describe the smallest next experiment instead of calling a build playable.
+The iOS port is complete when physical iPhones pass the gameplay, performance, and installation checks through Stage 9. This includes offline play, full inventoried progression, music and sound effects, progress retained across restart and update, and recovery from lifecycle events. Apply the same completion criteria on physical Android hardware through Stage 14. Repository and public package audits must exclude original game content and personal signing material. Record any open device checks and the next experiment.
 
-Quest is a separate future release gate. This plan establishes evidence and extension points for it; it does not promise an immersive build. If the Quest probe remains blocked, mobile release readiness can still be assessed independently, but describe the architecture as designed for future VR with unvalidated Quest support. A later Quest plan must validate original-game stereo, headset input/UI, sustained frame-time and thermal budgets, comfort, import/install workflow and headset lifecycle on the actual device.
+The future Quest architecture probe has its own completion criteria. A later Quest release plan must validate original-game stereo, headset input and UI, sustained frame times and thermal budgets, comfort, import and installation, and headset lifecycle on the actual device. Describe Quest support as unvalidated while its device checks remain open.
 
 ## Reference sources
 
@@ -294,7 +324,7 @@ Quest is a separate future release gate. This plan establishes evidence and exte
 - [Khronos OpenXR hello_xr](https://github.com/KhronosGroup/OpenXR-SDK-Source/tree/main/src/tests/hello_xr) and [Meta OpenXR SDK](https://github.com/meta-quest/Meta-OpenXR-SDK): native Android session, graphics-binding and frame-submission references. Review licenses per reused component rather than assuming every Meta SDK file has the same terms.
 - [Silk.NET](https://github.com/dotnet/Silk.NET): candidate C# OpenXR bindings; not a MonoGame presentation backend.
 - [StereoKit](https://github.com/StereoKit/StereoKit) and [MonoXR](https://github.com/Mattlekim/MonoXR): alternative XR/reference implementations with different renderer/platform boundaries.
-- [MonoGame 3.8.6.1 release](https://github.com/MonoGame/MonoGame/releases/tag/v3.8.6.1): candidate framework release, subject to Stage 1 toolchain validation.
+- MonoGame release used by the Stage 1 smoke hosts. [MonoGame 3.8.6.1 release](https://github.com/MonoGame/MonoGame/releases/tag/v3.8.6.1)
 - [Microsoft interpreter documentation for .NET 10](https://learn.microsoft.com/en-us/dotnet/maui/macios/interpreter?view=net-maui-10.0): iOS interpreter behavior and performance tradeoffs; validate properties on the selected non-MAUI game host.
 - [Microsoft NativeAOT limitations](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/): dynamic assembly loading restrictions for the runtime-import decision.
 - Sister-project local references: `../z0mb1es-rec0mp1led/docs/foundation/architecture.md`, `docs/plans/`, `installer/android/README.md`, `docs/runtime/ios-execution.md`, and `LICENSE`. These are design references, not runtime/build dependencies.

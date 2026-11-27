@@ -1,3 +1,3 @@
 # Build and release scripts
 
-Planned responsibilities include pinned MonoGame bootstrap, reproducible builds, staging, package audits, and clean-install checks. The root `dev.ps1` currently exposes `inspect-game` through the read-only Stage 0 tool. Runtime build and preparation commands remain planned.
+The [smoke host guide](../docs/foundation/smoke-hosts.md) covers toolchain bootstrap and direct project builds. The root `dev.ps1` exposes `inspect-game` through the read-only Stage 0 tool. Game preparation, staging, packaging audits, and clean-install checks remain planned.

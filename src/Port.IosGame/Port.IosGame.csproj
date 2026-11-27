@@ -4,11 +4,12 @@
     <OutputType>Exe</OutputType>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64' Or '$(RuntimeIdentifiers)' == 'iossimulator-arm64'">$(MSBuildProjectDirectory)/packages.simulator.lock.json</NuGetLockFilePath>
     <ApplicationId>org.ilomilo.recompilation.smoke</ApplicationId>
     <ApplicationTitle>ilomilo smoke</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
-    <PublishTrimmed>false</PublishTrimmed>
+    <MtouchLink>None</MtouchLink>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MonoGame.Framework.iOS" Version="[$(MonoGameVersion)]" />

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>org.ilomilo.recompilation.smoke</ApplicationId>
+    <ApplicationTitle>ilomilo smoke</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidSdkBuildToolsVersion>36.1.0</AndroidSdkBuildToolsVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.Android" Version="[$(MonoGameVersion)]" />
+    <PackageReference Include="MonoGame.Library.OpenAL" Version="[1.24.3.4]" />
+    <Compile Include="../Port.Smoke/SmokeGame.cs" Link="SmokeGame.cs" />
+  </ItemGroup>
+</Project>

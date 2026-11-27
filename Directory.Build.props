@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>14.0</LangVersion>
+    <Deterministic>true</Deterministic>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetAudit>false</NuGetAudit>
+    <MonoGameVersion>3.8.6.1</MonoGameVersion>
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)out/nuget</RestorePackagesPath>
+  </PropertyGroup>
+</Project>

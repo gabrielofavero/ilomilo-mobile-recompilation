@@ -1,0 +1,22 @@
+# User-supplied inputs and locally derived game material.
+*.xap
+/game/*
+!/game/README.md
+/private/
+/generated/
+/out/
+/installer/out/
+
+# Build products and local tooling state.
+**/bin/
+**/obj/
+__pycache__/
+.vs/
+.idea/
+.DS_Store
+
+# Personal mobile signing material.
+*.keystore
+*.jks
+*.p12
+*.mobileprovision

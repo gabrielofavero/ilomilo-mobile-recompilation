@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "versions": [
+    {
+      "id": "ilomilo-wp-1.2.0.0",
+      "xapSha256": "98ac2b70cf870a7180778fda437657055838a14015a6f2a22f205eb024d24607",
+      "zipEntries": 986,
+      "nonemptyFiles": 929,
+      "uncompressedBytes": 45825853,
+      "assemblies": {
+        "WPGame.dll": "09a6a66c4bdf3787fcd4064bc79deb60d768dd6af43d3ba750ec641f685367c5",
+        "IloMilo.dll": "348ba006b7edbd686e292c25013b6757c1680bfc46c8d03d7966351db64f9ff4",
+        "SkinnedModel.dll": "5ab8db6059e687f194109f5947cb1971a61ea33a85212054b6c4471efcb64a82"
+      },
+      "expectedContent": {
+        "xnb": 497,
+        "musicStreams": 12,
+        "satellites": 5,
+        "rootReaders": {
+          "Microsoft.Xna.Framework.Content.Texture2DReader": 226,
+          "Microsoft.Xna.Framework.Content.ModelReader": 134,
+          "IloMilo.LevelDataReader": 63,
+          "Microsoft.Xna.Framework.Content.SoundEffectReader": 60,
+          "Microsoft.Xna.Framework.Content.SongReader": 12,
+          "Microsoft.Xna.Framework.Content.SpriteFontReader": 1,
+          "Microsoft.Xna.Framework.Content.TextureCubeReader": 1
+        }
+      }
+    }
+  ]
+}

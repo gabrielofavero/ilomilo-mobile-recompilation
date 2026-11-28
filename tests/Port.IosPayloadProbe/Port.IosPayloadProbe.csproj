@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios26.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And '$(PayloadProbeSimulator)' == 'true'">iossimulator-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64' Or '$(RuntimeIdentifiers)' == 'iossimulator-arm64'">$(MSBuildProjectDirectory)/packages.simulator.lock.json</NuGetLockFilePath>
+    <ApplicationId>$(IlomiloIosBundleIdentifier)</ApplicationId>
+    <ApplicationTitle>ilomilo payload probe</ApplicationTitle>
+    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <MtouchLink>None</MtouchLink>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <UseInterpreter>true</UseInterpreter>
+    <MtouchUseLlvm>false</MtouchUseLlvm>
+    <IpaPackagePath Condition="'$(IpaPackagePath)' == '' And '$(IpaPackageDir)' == '' And '$(IpaPackageName)' == ''">$(MSBuildProjectDirectory)/../../out/builds/ios/Port.IosPayloadProbe.ipa</IpaPackagePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Port.IosBridge/Port.IosBridge.csproj" />
+    <ProjectReference Include="../../src/Port.Prepare/Port.Prepare.csproj" />
+    <BundleResource Include="../../config/supported-versions.json" Link="Preparation/supported-versions.json" />
+    <BundleResource Include="../../patches/ilomilo-wp-1.2.0.0.json" Link="Preparation/ilomilo-wp-1.2.0.0.json" />
+    <Compile Include="../../src/Port.Host/PreparedAssemblies.cs" Link="PreparedAssemblies.cs" />
+  </ItemGroup>
+</Project>

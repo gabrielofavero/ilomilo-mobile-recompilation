@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Port.Bridge/Port.Bridge.csproj" />
+    <Compile Include="../../src/Port.Host/PreparedAssemblies.cs" Link="PreparedAssemblies.cs" />
+    <Compile Include="../../src/Port.Host/GameCanvas.cs" Link="GameCanvas.cs" />
+    <Compile Include="../../src/Port.Host/GameTouchInput.cs" Link="GameTouchInput.cs" />
+    <Compile Include="../../src/Port.IosGame/StagedGame.cs" Link="StagedGame.cs" />
+  </ItemGroup>
+</Project>

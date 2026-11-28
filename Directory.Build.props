@@ -7,6 +7,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <NuGetAudit>false</NuGetAudit>
     <MonoGameVersion>3.8.6.1</MonoGameVersion>
+    <IlomiloIosBundleIdentifier>org.ilomilo.recompilation.smoke</IlomiloIosBundleIdentifier>
     <RestorePackagesPath>$(MSBuildThisFileDirectory)out/nuget</RestorePackagesPath>
   </PropertyGroup>
 </Project>

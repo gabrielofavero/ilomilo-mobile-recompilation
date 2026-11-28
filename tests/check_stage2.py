@@ -1,6 +1,7 @@
-"""Integration checks for Stage 2 using the player's supported local XAP."""
+"""Preparation and guarded rewrite checks using the player's supported local XAP."""
 import argparse
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -21,10 +22,22 @@ def check(xap):
         tracked = file_tree(target)
         assert prepare(xap, platform, fresh=True) == target
         assert file_tree(target) == tracked
-        assert load(target / "abi.json")["unexplained"] == 0
+        report = load(target / "abi.json")
+        assert report["status"] == "verified" and report["issues"] == [], report["issues"]
+        exit_patches = {
+            "skip-main-menu-exit-button", "skip-main-menu-exit-action",
+            "skip-main-menu-exit-confirmation", "skip-main-menu-back-exit",
+        }
+        applied_exit_patches = [site["rule"] for site in report["appliedPatches"] if site["rule"] in exit_patches]
+        assert sorted(applied_exit_patches) == (sorted(exit_patches) if platform == "ios" else [])
+        assert len(report["appliedPatches"]) == 61 + len(applied_exit_patches)
+        assert sum(site["rule"] == "draw-splash-sprite" for site in report["appliedPatches"]) == 1
+        assert sum(site["rule"] == "expand-orthographic-camera" for site in report["appliedPatches"]) == 3
+        assert sum(site["rule"] == "offset-ui-clip" for site in report["appliedPatches"]) == 1
         assert receipt["originalReceiptSha256"] == digest(original / "receipt.json")
         assert receipt["identity"]["platform"] == platform
-        assert len(list((target / "payload").rglob("*.dll"))) == 8
+        assert len(list((target / "payload").rglob("*.dll"))) == 9
+        assert receipt["identity"]["bridgeSha256"] == digest(target / "payload/Port.Bridge.dll")
         assert len(list((target / "payload").rglob("*.xnb"))) == 497
         rewritten_xnbs = 0
         for source in (original / "files").rglob("*"):
@@ -73,6 +86,8 @@ def check(xap):
                 raise AssertionError("Unexpected ABI diagnostics must block publication")
         assert len(list((Path(temp) / "abi/desktopgl").glob("*.json"))) == 1
 
+        check_call_guards(Path(temp), original / "files", version, next(iter(published)))
+
         modified = Path(temp) / "modified.xap"
         modified.write_bytes(xap.read_bytes() + b"fixture")
         try:
@@ -87,7 +102,40 @@ def check(xap):
     for path, expected in (version["assemblies"] | version["satelliteAssemblies"]).items():
         assert digest(original / "files" / path) == expected
     assert (digest(xap), xap.stat().st_mtime_ns) == before
-    print("Stage 2 integration passed for DesktopGL and iOS.")
+    print("Preparation and guarded call integration passed for DesktopGL and iOS.")
+
+
+def check_call_guards(root, original, version, desktop):
+    env = preparation.tool_environment()
+    _, framework, runtime = preparation.target_files("desktopgl", env)
+    patch_path = root / "patch.json"
+    request_path = root / "request.json"
+    payload = root / "rejected-payload"
+    preparation.json_write(request_path, {
+        "original": str(original), "prepared": str(payload),
+        "assemblyPaths": sorted(version["assemblies"] | version["satelliteAssemblies"]),
+        "frameworkPath": str(framework), "runtimePaths": [str(path) for _, path in runtime],
+        "bridgePath": str(desktop / "payload/Port.Bridge.dll"), "patchPlan": str(patch_path),
+        "readerTypes": [],
+    })
+    plan = ROOT / "patches" / f"{version['id']}.json"
+    for guard, diagnostic in (("assembly", "assembly fingerprint mismatch"),
+                              ("body", "original IL fingerprint mismatch"),
+                              ("call", "call-site mismatch")):
+        bad = load(plan)
+        assembly = bad["assemblies"][0]
+        if guard == "assembly":
+            assembly["sha256"] = "0" * 64
+        elif guard == "body":
+            assembly["methods"][0]["ilSha256"] = "0" * 64
+        else:
+            assembly["methods"][0]["sites"][0]["offset"] = 0
+        preparation.json_write(patch_path, bad)
+        run = subprocess.run(["dotnet", str(preparation.TOOL / "bin/Release/net10.0/prepare-cli.dll"),
+                              "rewrite", str(request_path), str(root / "rejected.json")],
+                             capture_output=True, text=True, cwd=ROOT, env=env)
+        assert run.returncode == 1 and diagnostic in run.stderr, run.stderr
+        assert not payload.exists()
 
 
 if __name__ == "__main__":

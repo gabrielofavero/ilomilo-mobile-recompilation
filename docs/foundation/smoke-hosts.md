@@ -1,6 +1,6 @@
 # Stage 1 smoke hosts
 
-The three projects in [IlomiloPort.sln](../../IlomiloPort.sln) compile the same authored scene against their own MonoGame packages. The scene draws a procedural checkerboard and a two-bone animated mesh to a render target, then presents it in a letterboxed viewport. It plays a short 440 Hz tone at startup and in response to touch, click, or Space. The checkerboard flashes on input. No XAP or content pipeline is required.
+At Stage 1, the three smoke projects compiled the same authored scene against their own MonoGame packages. The iOS entry point now runs the original game. The iOS commands below document the Stage 1 checkout at `543bf7b`. [Current iOS game host](../runtime/ios-game.md) The scene draws a procedural checkerboard and a two-bone animated mesh to a render target, then presents it in a letterboxed viewport. It plays a short 440 Hz tone at startup and in response to touch, click, or Space. The checkerboard flashes on input. No XAP or content pipeline is required.
 
 The app records render-target readback, frame and input counters, and whether MonoGame reported the tone playing. The PNG records the render target. On a device, verify the screen, touch response, and audible tone as well as the report.
 

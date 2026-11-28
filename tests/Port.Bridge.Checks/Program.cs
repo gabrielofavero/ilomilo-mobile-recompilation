@@ -1,0 +1,354 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Microsoft.Devices.Sensors;
+using Microsoft.Phone.Shell;
+using Microsoft.Phone.Tasks;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.GamerServices;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input.Touch;
+using Port.Bridge;
+using Port.Host;
+using Port.IosGame;
+
+CheckLifecycleAndMotion();
+CheckOfflineServices();
+CheckFullEdition();
+CheckGraphicsAdapters();
+CheckExpandedCanvas();
+CheckOriginalTouchStates();
+CheckMappedTouches();
+CheckSaveStreams();
+CheckPayloadReplacement();
+if (args.Length == 1)
+{
+    var loadedBridge = typeof(BridgeSession).Assembly.Location;
+    var preparedBridge = Path.Combine(args[0], "Port.Bridge.dll");
+    Require(SHA256.HashData(File.ReadAllBytes(loadedBridge)).SequenceEqual(
+        SHA256.HashData(File.ReadAllBytes(preparedBridge))), "The prepared payload must use the tested DesktopGL bridge");
+    Console.WriteLine($"Loaded {new PreparedAssemblies(args[0]).VerifyTypeLoading()} game types and five localization satellites.");
+}
+else if (args.Length != 0)
+{
+    throw new ArgumentException("Usage: Port.Bridge.Checks [prepared-payload]");
+}
+Console.WriteLine("DesktopGL bridge checks passed.");
+
+static void CheckLifecycleAndMotion()
+{
+    using var session = new BridgeSession(hasAccelerometer: true);
+    var phone = PhoneApplicationService.Current;
+    var gameThread = Environment.CurrentManagedThreadId;
+    var events = new List<string>();
+    var samples = new List<(double X, double Y, double Z)>();
+    phone.Launching += (_, _) => Record("launch");
+    phone.Activated += (_, _) => Record("activate");
+    phone.Deactivated += (_, _) =>
+    {
+        phone.State["fixture"] = 17;
+        Record("deactivate");
+    };
+    phone.Closing += (_, _) => Record("close");
+
+    using var accelerometer = new Accelerometer();
+    Require(accelerometer.State == SensorState.Ready, "The available sensor must report Ready");
+    accelerometer.ReadingChanged += (_, reading) =>
+    {
+        samples.Add((reading.X, reading.Y, reading.Z));
+        Record("motion");
+    };
+    accelerometer.Start();
+    accelerometer.Start();
+    session.DispatchLifecycle(LifecycleEvent.Launch);
+    RunOnWorker(() =>
+    {
+        session.PostAccelerometer(1, 2, 3);
+        session.PostAccelerometer(-1, -2, -3);
+        session.PostAccelerometer(double.NaN, 0, 0);
+        RequireThrows<InvalidOperationException>(() => session.Pump(), "game thread");
+    });
+    Require(events.SequenceEqual(["launch"]), "Worker posts must wait for the game thread");
+    session.Pump();
+    session.PostAccelerometer(4, 5, 6);
+    session.PostLifecycle(LifecycleEvent.Deactivate);
+    session.Pump();
+    session.PostAccelerometer(7, 8, 9);
+    RunOnWorker(() => session.PostLifecycle(LifecycleEvent.Activate));
+    session.Pump();
+    Require(phone.StartupMode == StartupMode.Launch && (int)phone.State["fixture"] == 17,
+        "Resuming the running process must preserve the launch mode and phone state");
+    session.PostLifecycle(LifecycleEvent.Close);
+    session.PostLifecycle(LifecycleEvent.Close);
+    session.Pump();
+    Require(events.SequenceEqual(["launch", "motion", "deactivate", "activate", "close"]),
+        "Lifecycle transitions and motion must dispatch in order");
+    Require(samples.SequenceEqual([(-1d, -2d, -3d)]), "Motion must coalesce and discard background samples");
+
+    void Record(string name)
+    {
+        Require(Environment.CurrentManagedThreadId == gameThread, "Callbacks must use the game thread");
+        events.Add(name);
+    }
+}
+
+static void CheckOfflineServices()
+{
+    RequireThrows<InvalidOperationException>(() => _ = PhoneApplicationService.Current, "BridgeSession");
+    using var session = new BridgeSession(startupMode: StartupMode.Activate);
+    var phone = PhoneApplicationService.Current;
+    var activated = false;
+    phone.Activated += (_, _) => activated = true;
+    session.DispatchLifecycle(LifecycleEvent.Activate);
+    Require(activated && phone.StartupMode == StartupMode.Activate, "A restored session must start with activation");
+    using var sensor = new Accelerometer();
+    Require(sensor.State == SensorState.NotSupported, "A host with no motion source must report that state");
+    RequireThrows<PlatformNotSupportedException>(sensor.Start, "Accelerometer.Start");
+    RequireThrows<PlatformNotSupportedException>(() => _ = Guide.IsTrialMode, "offline edition");
+    Guide.SimulateTrialMode = true;
+    Require(Guide.IsTrialMode && !Guide.IsVisible, "Trial simulation and overlay visibility must be separate");
+    Guide.SimulateTrialMode = false;
+    RequireThrows<PlatformNotSupportedException>(() => _ = Guide.IsTrialMode, "offline edition");
+    RequireThrows<PlatformNotSupportedException>(
+        () => _ = LeaderboardReader.BeginRead(default, 0, 10, null!, null!), "Xbox network session");
+    RequireThrows<PlatformNotSupportedException>(() => new EmailComposeTask().Show(), "email composer");
+    RequireThrows<PlatformNotSupportedException>(() => new MarketplaceDetailTask().Show(), "Marketplace");
+}
+
+static void CheckFullEdition()
+{
+    using var session = new BridgeSession { OfflineTrial = false };
+    Require(!Guide.IsTrialMode, "The offline full edition must open the original full-game progression");
+    Guide.SimulateTrialMode = true;
+    Require(Guide.IsTrialMode, "Explicit trial simulation must still take precedence");
+}
+
+static void CheckGraphicsAdapters()
+{
+    var matrix = Matrix.CreateScale(2, 3, 4) * Matrix.CreateTranslation(2, 0, 5);
+    var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathHelper.PiOver2);
+    FrameworkCompatibility.TransformMatrix(ref matrix, ref rotation, out matrix);
+    Require(Vector3.Distance(Vector3.Transform(Vector3.UnitX, matrix), new Vector3(0, 4, 5)) < 0.00001f,
+        "The quaternion rotation must follow the input transform and support aliased output");
+    RequireThrows<NullReferenceException>(() => FrameworkCompatibility.BeginSprites(null!));
+    RequireThrows<NullReferenceException>(() => FrameworkCompatibility.BeginSprites(null!, default, null));
+}
+
+static void CheckExpandedCanvas()
+{
+    var wide = GameCanvas.Fit(2620, 1200);
+    var tablet = GameCanvas.Fit(1600, 1200);
+    Require(wide == new GameCanvas(1048, 480) && wide.UiOrigin == new Vector2(124, 0),
+        "The phone canvas should grow sideways around the original UI");
+    Require(tablet == new GameCanvas(800, 600) && tablet.UiOrigin == new Vector2(0, 60),
+        "The tablet canvas should grow vertically around the original UI");
+    var original = Matrix.CreatePerspectiveFieldOfView(1, 800f / 480, 1, 300);
+    var widened = wide.ExpandProjection(original);
+    var raised = tablet.ExpandProjection(original);
+    Require(MathF.Abs(widened.M11 * wide.Width - original.M11 * 800) < 0.001f &&
+        widened.M22 == original.M22 && MathF.Abs(raised.M11 - original.M11) < 0.00001f &&
+        MathF.Abs(raised.M22 * tablet.Height - original.M22 * 480) < 0.001f,
+        "World scale must be preserved when the camera reveals more space");
+    var squareProjection = Matrix.CreatePerspectiveFieldOfView(1, 1, 1, 300);
+    var corrected = wide.ExpandProjection(squareProjection);
+    Require(MathF.Abs(corrected.M11 * wide.Width - corrected.M22 * wide.Height) < 0.001f,
+        "A front-facing circle such as the title logo must have the same scale on both axes");
+    var menuProjection = Matrix.CreateOrthographic(GameCanvas.OriginalWidth, GameCanvas.OriginalHeight, 1, 2000);
+    var menuPosition = new Vector3(-144, 60, -100);
+    var originalViewport = new Viewport(0, 0, GameCanvas.OriginalWidth, GameCanvas.OriginalHeight);
+    var originalPosition = originalViewport.Project(menuPosition, menuProjection, Matrix.Identity, Matrix.Identity);
+    foreach (var canvas in new[] { wide, tablet })
+    {
+        var viewport = new Viewport(0, 0, canvas.Width, canvas.Height);
+        var position = viewport.Project(menuPosition, canvas.ExpandProjection(menuProjection), Matrix.Identity,
+            Matrix.Identity);
+        Require(Vector3.Distance(position, originalPosition + new Vector3(canvas.UiOrigin, 0)) < 0.001f,
+            "Menu models must follow the same centering as their sprites and touch targets");
+    }
+    Require(wide.PresentationScale(2620, 1200) == 2.5f && tablet.PresentationScale(1600, 1200) == 2f,
+        "Both axes must use the same presentation scale");
+}
+
+static void CheckOriginalTouchStates()
+{
+    var states = new[] { TouchLocationState.Invalid, TouchLocationState.Released,
+        TouchLocationState.Pressed, TouchLocationState.Moved };
+    for (var index = 0; index < states.Length; index++)
+    {
+        var touch = new TouchLocation(0, states[index], Vector2.Zero);
+        Require((int)FrameworkCompatibility.GetOriginalTouchState(ref touch) == index,
+            $"The game must receive the Windows Phone value for {states[index]}");
+        Require(touch.State == states[index], "MonoGame must keep its own touch state");
+    }
+}
+
+static void CheckMappedTouches()
+{
+    var safe = new Rectangle(160, 0, 2460, 1134);
+    var canvas = GameCanvas.Fit(2620, 1200, safe);
+    var scale = canvas.PresentationScale(2620, 1200);
+    var origin = new Vector2((2620 - canvas.Width * scale) / 2, (1200 - canvas.Height * scale) / 2);
+    Vector2 ToDisplay(Vector2 position) => position * 2.5f;
+    Vector2 ToGame(Vector2 position) => (position - origin) / scale - canvas.UiOrigin;
+    Vector2 ToTouch(Vector2 position) => (origin + (canvas.UiOrigin + position) * scale) / 2.5f;
+    Require(ToDisplay(ToTouch(Vector2.Zero)).X >= safe.Left &&
+        ToDisplay(ToTouch(new Vector2(800, 480))).Y <= safe.Bottom + 1,
+        "The full original UI must fit inside the safe area");
+
+    var input = new GameTouchInput();
+    TouchCollection Map(params TouchLocation[] touches) => input.Map(new TouchCollection(touches), 7,
+        ToDisplay, safe, ToGame);
+    var left = new Vector2(100, 100);
+    var right = new Vector2(700, 380);
+    var pressed = Map(new TouchLocation(1, TouchLocationState.Pressed, ToTouch(left)),
+        new TouchLocation(2, TouchLocationState.Pressed, ToTouch(right)),
+        new TouchLocation(3, TouchLocationState.Pressed, new Vector2(20, 150)));
+    Require(pressed.Count == 2 && Vector2.Distance(pressed[0].Position, left) < 0.01f &&
+        Vector2.Distance(pressed[1].Position, right) < 0.01f,
+        "High-DPI mapping must preserve both touch IDs and discard presses outside the safe area");
+    var moved = Map(new TouchLocation(1, TouchLocationState.Moved, ToTouch(left + new Vector2(16, 8)),
+        TouchLocationState.Pressed, ToTouch(left)));
+    Require(moved[0].TryGetPreviousLocation(out var previous) &&
+        Vector2.Distance(previous.Position, left) < 0.01f, "A drag must preserve the mapped previous position");
+    Require(input.Cancel(7), "Focus loss must detect held contacts");
+    var cancelled = Map(new TouchLocation(1, TouchLocationState.Moved, ToTouch(left)),
+        new TouchLocation(2, TouchLocationState.Released, ToTouch(right)));
+    Require(cancelled.Count == 2 && cancelled.All(touch =>
+        touch.State == TouchLocationState.Released && touch.Position.X < 0 && touch.Position.Y < 0) &&
+        Map(new TouchLocation(1, TouchLocationState.Released, ToTouch(left))).Count == 0,
+        "The menu must receive one cancellation per ID and ignore stale native events");
+}
+
+static void CheckSaveStreams()
+{
+    var directory = Directory.CreateTempSubdirectory("ilomilo-saves-");
+    try
+    {
+        var profile = Path.Combine(directory.FullName, "profile.imp");
+        var logs = new List<string>();
+        var legacy = new byte[4096];
+        legacy[0] = 23;
+        legacy[4] = 42;
+        var updated = (byte[])legacy.Clone();
+        updated[0] = 24;
+        updated[4] = 17;
+        var level = new byte[4096];
+        level[0] = 2;
+        using (var session = new BridgeSession { SaveDirectory = directory.FullName, Log = logs.Add })
+        {
+            Require(FrameworkCompatibility.OpenOriginalSave("profile.imp", true, out var empty) == 1 &&
+                empty is null, "An absent profile must return the original missing-file result");
+            File.WriteAllBytes(profile, legacy);
+            Require(Read("profile.imp").SequenceEqual(legacy), "An existing raw profile must load without migration");
+            Require(FrameworkCompatibility.OpenOriginalSave("profile.imp", false, out var interrupted) == 0,
+                "The original profile opener must return a writable stream");
+            // The original serializer can abandon a stream. Its partial bytes must never reach the active profile.
+            interrupted!.Write(updated.AsSpan(0, 60));
+            File.WriteAllText(profile + ".pending", "partial temporary file");
+            Require(Read("profile.imp").SequenceEqual(legacy), "An incomplete write must leave the old bytes readable");
+            using (var emptyWrite = OpenWrite("profile.imp")) { }
+            Require(Read("profile.imp").SequenceEqual(legacy), "Closing an empty write must keep the old profile");
+            using (var output = OpenWrite("profile.imp"))
+                output.Write(updated);
+            using (var output = OpenWrite("savegame.ims"))
+                output.Write(level);
+        }
+        using (var session = new BridgeSession { SaveDirectory = directory.FullName, Log = logs.Add })
+        {
+            Require(Read("profile.imp").SequenceEqual(updated) && Read("savegame.ims").SequenceEqual(level),
+                "A fresh session must reopen both saves with the original payload bytes");
+            var corrupt = File.ReadAllBytes(profile);
+            corrupt[^1] ^= 0xff;
+            File.WriteAllBytes(profile, corrupt);
+            Require(Read("profile.imp").SequenceEqual(legacy) && logs.Any(line => line.Contains("Recovered profile.imp")),
+                "A bad digest must select the previous usable save");
+            File.Delete(profile + ".previous");
+            Require(FrameworkCompatibility.OpenOriginalSave("profile.imp", true, out var missing) == 1 &&
+                missing is null, "An unrecoverable file must allow the game to load a fresh profile");
+            RequireThrows<InvalidDataException>(
+                () => FrameworkCompatibility.OpenOriginalSave("../profile.imp", true, out _), "save name");
+        }
+    }
+    finally
+    {
+        directory.Delete(recursive: true);
+    }
+
+    static Stream OpenWrite(string name)
+    {
+        Require(FrameworkCompatibility.OpenOriginalSave(name, false, out var output) == 0, $"Could not open {name}");
+        return output!;
+    }
+
+    static byte[] Read(string name)
+    {
+        Require(FrameworkCompatibility.OpenOriginalSave(name, true, out var input) == 0, $"Could not open {name}");
+        using (input)
+        using (var output = new MemoryStream())
+        {
+            input!.CopyTo(output);
+            return output.ToArray();
+        }
+    }
+}
+
+static void CheckPayloadReplacement()
+{
+    var directory = Directory.CreateTempSubdirectory("ilomilo-stage-");
+    try
+    {
+        var documents = Directory.CreateDirectory(Path.Combine(directory.FullName, "Documents")).FullName;
+        var support = Directory.CreateDirectory(Path.Combine(directory.FullName, "Support")).FullName;
+        var saves = Directory.CreateDirectory(Path.Combine(support, "Saves")).FullName;
+        var profile = Path.Combine(saves, "profile.imp");
+        File.WriteAllText(profile, "separate save");
+        var archivePath = Path.Combine(documents, "GamePayload.zip");
+
+        InstallFixture("first");
+        var first = StagedGame.Open(documents, support, out var recovered);
+        Require(!recovered, "The first package must become the active payload");
+        File.WriteAllText(archivePath, "partial replacement");
+        Require(StagedGame.Open(documents, support, out recovered) == first && recovered,
+            "A broken replacement must leave the last payload selected");
+        InstallFixture("second");
+        var second = StagedGame.Open(documents, support, out recovered);
+        File.Delete(archivePath);
+        Require(second != first && !recovered && StagedGame.Open(documents, support, out _) == second &&
+            File.ReadAllText(profile) == "separate save", "Reimport and relaunch must retain the separate profile");
+
+        void InstallFixture(string value)
+        {
+            File.Delete(archivePath);
+            using var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create);
+            foreach (var name in new[] { "WPGame.dll", "IloMilo.dll", "SkinnedModel.dll", "Content/fixture" })
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                writer.Write(value);
+            }
+        }
+    }
+    finally
+    {
+        directory.Delete(recursive: true);
+    }
+}
+
+static void RunOnWorker(Action action) => Task.Run(action).GetAwaiter().GetResult();
+
+static void Require(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
+
+static void RequireThrows<T>(Action action, string? messageFragment = null) where T : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (T error) when (messageFragment is null || error.Message.Contains(messageFragment, StringComparison.Ordinal))
+    {
+        return;
+    }
+    throw new InvalidOperationException($"Expected {typeof(T).Name} with message fragment '{messageFragment}'.");
+}

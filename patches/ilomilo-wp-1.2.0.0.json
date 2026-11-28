@@ -1,0 +1,721 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "id": "sprite-begin",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.SpriteBatch::Begin()",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::BeginSprites(Microsoft.Xna.Framework.Graphics.SpriteBatch)",
+      "reason": "Use the destination SpriteBatch defaults for the parameterless XNA call."
+    },
+    {
+      "id": "sprite-begin-blend",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.SpriteBatch::Begin(Microsoft.Xna.Framework.Graphics.SpriteSortMode,Microsoft.Xna.Framework.Graphics.BlendState)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::BeginSprites(Microsoft.Xna.Framework.Graphics.SpriteBatch,Microsoft.Xna.Framework.Graphics.SpriteSortMode,Microsoft.Xna.Framework.Graphics.BlendState)",
+      "reason": "Preserve the explicit sort and blend arguments and use destination defaults for the omitted arguments."
+    },
+    {
+      "id": "draw-splash-sprite",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.SpriteBatch::Draw(Microsoft.Xna.Framework.Graphics.Texture2D,Microsoft.Xna.Framework.Vector2,System.Nullable`1<Microsoft.Xna.Framework.Rectangle>,Microsoft.Xna.Framework.Color,System.Single,Microsoft.Xna.Framework.Vector2,Microsoft.Xna.Framework.Vector2,Microsoft.Xna.Framework.Graphics.SpriteEffects,System.Single)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::DrawSplashSprite(Microsoft.Xna.Framework.Graphics.SpriteBatch,Microsoft.Xna.Framework.Graphics.Texture2D,Microsoft.Xna.Framework.Vector2,System.Nullable`1<Microsoft.Xna.Framework.Rectangle>,Microsoft.Xna.Framework.Color,System.Single,Microsoft.Xna.Framework.Vector2,Microsoft.Xna.Framework.Vector2,Microsoft.Xna.Framework.Graphics.SpriteEffects,System.Single)",
+      "reason": "Extend the white edges of the centered splash texture across the expanded canvas during fades."
+    },
+    {
+      "id": "matrix-transform",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Matrix::Transform(Microsoft.Xna.Framework.Matrix&,Microsoft.Xna.Framework.Quaternion&,Microsoft.Xna.Framework.Matrix&)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::TransformMatrix(Microsoft.Xna.Framework.Matrix&,Microsoft.Xna.Framework.Quaternion&,Microsoft.Xna.Framework.Matrix&)",
+      "reason": "Preserve the by-reference ABI and compose the input matrix with the quaternion rotation."
+    },
+    {
+      "id": "content-manager",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Content.ContentManager::.ctor(System.IServiceProvider)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "newobj",
+      "replacement": "Microsoft.Xna.Framework.Content.ContentManager Port.Bridge.FrameworkCompatibility::CreateContentManager(System.IServiceProvider)",
+      "reason": "Resolve original content-manager loads against the privately staged payload."
+    },
+    {
+      "id": "content-manager-root",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Content.ContentManager::.ctor(System.IServiceProvider,System.String)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "newobj",
+      "replacement": "Microsoft.Xna.Framework.Content.ContentManager Port.Bridge.FrameworkCompatibility::CreateContentManager(System.IServiceProvider,System.String)",
+      "reason": "Keep the game’s distinct content caches rooted in the privately staged payload."
+    },
+    {
+      "id": "content-stream",
+      "sourceMethod": "System.IO.Stream Microsoft.Xna.Framework.TitleContainer::OpenStream(System.String)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "System.IO.Stream Port.Bridge.FrameworkCompatibility::OpenContentStream(System.String)",
+      "reason": "Resolve direct reads of XNBs and sidecars against the same private content paths."
+    },
+    {
+      "id": "report-update-error",
+      "sourceMethod": "System.String System.Object::ToString()",
+      "sourceScope": "mscorlib, Version=2.0.5.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e",
+      "opcode": "callvirt",
+      "replacement": "System.String Port.Bridge.FrameworkCompatibility::ReportUpdateError(System.Object)",
+      "reason": "Expose exceptions caught by the entry point while preserving its catch and continuation."
+    },
+    {
+      "id": "read-skinned-vertices",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.VertexBuffer::GetData<a.cg/a>(!!0[])",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::ReadVertices(Microsoft.Xna.Framework.Graphics.VertexBuffer,T[])",
+      "reason": "Read the original XNB data retained on the CPU when the platform cannot read GPU mesh buffers."
+    },
+    {
+      "id": "read-static-vertices",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.VertexBuffer::GetData<Microsoft.Xna.Framework.Graphics.VertexPositionNormalTexture>(!!0[],System.Int32,System.Int32)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::ReadVertices(Microsoft.Xna.Framework.Graphics.VertexBuffer,T[],System.Int32,System.Int32)",
+      "reason": "Read the original XNB data retained on the CPU when the platform cannot read GPU mesh buffers."
+    },
+    {
+      "id": "read-model-indices",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.IndexBuffer::GetData<System.UInt16>(!!0[],System.Int32,System.Int32)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::ReadIndices(Microsoft.Xna.Framework.Graphics.IndexBuffer,T[],System.Int32,System.Int32)",
+      "reason": "Read the original XNB data retained on the CPU when the platform cannot read GPU mesh buffers."
+    },
+    {
+      "id": "draw-present-target",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.GraphicsDevice::SetRenderTarget(Microsoft.Xna.Framework.Graphics.RenderTarget2D)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::SetOriginalDrawTarget(Microsoft.Xna.Framework.Graphics.GraphicsDevice,Microsoft.Xna.Framework.Graphics.RenderTarget2D)",
+      "reason": "Keep the final composite in the host presentation target when the diagnostic is enabled."
+    },
+    {
+      "id": "world-view-BasicEffect",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.BasicEffect::set_View(Microsoft.Xna.Framework.Matrix)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::SetWorldView(Microsoft.Xna.Framework.Graphics.BasicEffect,Microsoft.Xna.Framework.Matrix)",
+      "reason": "Apply the optional host view at the world effect consumer."
+    },
+    {
+      "id": "world-view-SkinnedEffect",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.SkinnedEffect::set_View(Microsoft.Xna.Framework.Matrix)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::SetWorldView(Microsoft.Xna.Framework.Graphics.SkinnedEffect,Microsoft.Xna.Framework.Matrix)",
+      "reason": "Apply the optional host view at the world effect consumer."
+    },
+    {
+      "id": "world-view-AlphaTestEffect",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.AlphaTestEffect::set_View(Microsoft.Xna.Framework.Matrix)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::SetWorldView(Microsoft.Xna.Framework.Graphics.AlphaTestEffect,Microsoft.Xna.Framework.Matrix)",
+      "reason": "Apply the optional host view at the world effect consumer."
+    },
+    {
+      "id": "world-view-EnvironmentMapEffect",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.EnvironmentMapEffect::set_View(Microsoft.Xna.Framework.Matrix)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::SetWorldView(Microsoft.Xna.Framework.Graphics.EnvironmentMapEffect,Microsoft.Xna.Framework.Matrix)",
+      "reason": "Apply the optional host view at the world effect consumer."
+    },
+    {
+      "id": "map-game-touches",
+      "sourceMethod": "Microsoft.Xna.Framework.Input.Touch.TouchCollection Microsoft.Xna.Framework.Input.Touch.TouchPanel::GetState()",
+      "sourceScope": "Microsoft.Xna.Framework.Input.Touch, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "Microsoft.Xna.Framework.Input.Touch.TouchCollection Port.Bridge.FrameworkCompatibility::ReadOriginalTouches()",
+      "reason": "Translate native touch coordinates into the original game viewport."
+    },
+    {
+      "id": "legacy-touch-state",
+      "sourceMethod": "Microsoft.Xna.Framework.Input.Touch.TouchLocationState Microsoft.Xna.Framework.Input.Touch.TouchLocation::get_State()",
+      "sourceScope": "Microsoft.Xna.Framework.Input.Touch, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "Microsoft.Xna.Framework.Input.Touch.TouchLocationState Port.Bridge.FrameworkCompatibility::GetOriginalTouchState(Microsoft.Xna.Framework.Input.Touch.TouchLocation&)",
+      "reason": "Translate MonoGame movement and release states before the original Windows Phone input switch."
+    },
+    {
+      "id": "title-touch-click",
+      "sourceMethod": "Microsoft.Xna.Framework.Input.ButtonState Microsoft.Xna.Framework.Input.MouseState::get_LeftButton()",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "Microsoft.Xna.Framework.Input.ButtonState Port.Bridge.FrameworkCompatibility::ReadOriginalLeftButton(Microsoft.Xna.Framework.Input.MouseState&)",
+      "reason": "Route an iOS title-screen touch through the original left-mouse button state machine."
+    },
+    {
+      "id": "expand-orthographic-camera",
+      "sourceMethod": "Microsoft.Xna.Framework.Matrix Microsoft.Xna.Framework.Matrix::CreateOrthographic(System.Single,System.Single,System.Single,System.Single)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "Microsoft.Xna.Framework.Matrix Port.Bridge.FrameworkCompatibility::CreateWorldOrthographic(System.Single,System.Single,System.Single,System.Single)",
+      "reason": "Expand orthographic cameras to the render surface while preserving the scale of world geometry and menu models."
+    },
+    {
+      "id": "expand-perspective-camera",
+      "sourceMethod": "Microsoft.Xna.Framework.Matrix Microsoft.Xna.Framework.Matrix::CreatePerspectiveFieldOfView(System.Single,System.Single,System.Single,System.Single)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "Microsoft.Xna.Framework.Matrix Port.Bridge.FrameworkCompatibility::CreateWorldPerspective(System.Single,System.Single,System.Single,System.Single)",
+      "reason": "Expand the main camera before caching projection and frustum."
+    },
+    {
+      "id": "offset-ui-clip",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.GraphicsDevice::set_Viewport(Microsoft.Xna.Framework.Graphics.Viewport)",
+      "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "callvirt",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::SetUiViewport(Microsoft.Xna.Framework.Graphics.GraphicsDevice,Microsoft.Xna.Framework.Graphics.Viewport)",
+      "reason": "Translate the original text clipping viewport into the centered layout."
+    }
+  ],
+  "assemblies": [
+    {
+      "path": "IloMilo.dll",
+      "sha256": "348ba006b7edbd686e292c25013b6757c1680bfc46c8d03d7966351db64f9ff4",
+      "methods": [
+        {
+          "token": 100663621,
+          "method": "System.Void IloMilo.GameEngine::j()",
+          "ilSha256": "ad9fb087917b60c15d594a07319b26f200532814b23ade15c4214ed2b44a03f6",
+          "sites": [
+            {
+              "patch": "content-manager-root",
+              "offset": 37
+            },
+            {
+              "patch": "content-manager-root",
+              "offset": 69
+            },
+            {
+              "patch": "content-manager-root",
+              "offset": 101
+            }
+          ]
+        },
+        {
+          "token": 100663657,
+          "method": "System.Void IloMilo.GameEngine::a(Microsoft.Xna.Framework.Graphics.Texture2D,Microsoft.Xna.Framework.Vector2,System.Single,System.Single,System.Single,a.a.c/c)",
+          "ilSha256": "300417b17d260d1c06ca8d78e7aca61999968bcfe27623499e0ce447f73c1b33",
+          "sites": [
+            {
+              "patch": "draw-splash-sprite",
+              "offset": 99
+            }
+          ]
+        },
+        {
+          "token": 100663641,
+          "method": "System.Void IloMilo.GameEngine::Draw(Microsoft.Xna.Framework.GameTime)",
+          "ilSha256": "83deb9ba5ab92baf352b4ff9212124270a2db35ef2971f3e2fdd0ad51970b3d2",
+          "sites": [
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 311
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 419
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 657
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 895
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 1009
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 1135
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 1215
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 1372
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 1496
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 1619
+            },
+            {
+              "patch": "draw-present-target",
+              "offset": 1731
+            },
+            {
+              "patch": "sprite-begin",
+              "offset": 1741
+            }
+          ],
+          "drawHook": {
+            "returnOffset": 1812
+          }
+        },
+        {
+          "token": 100663647,
+          "method": "System.Void IloMilo.GameEngine::ProcessInput()",
+          "ilSha256": "cac757aba95acb9f6fd1f483c8972be72c0a5684f7cb4dfa98e404533f8d0a1c",
+          "sites": [
+            {
+              "patch": "map-game-touches",
+              "offset": 370
+            },
+            {
+              "patch": "legacy-touch-state",
+              "offset": 512
+            },
+            {
+              "patch": "title-touch-click",
+              "offset": 1278
+            },
+            {
+              "patch": "title-touch-click",
+              "offset": 1299
+            },
+            {
+              "patch": "title-touch-click",
+              "offset": 1320
+            },
+            {
+              "patch": "title-touch-click",
+              "offset": 1341
+            }
+          ]
+        },
+        {
+          "token": 100663685,
+          "method": "a.bv a.m::b(System.String,System.Boolean,System.Boolean,a.n)",
+          "ilSha256": "3e734ac220b9e0f60fc50ef6d43dd4845a1de4f0e52db05f291025e77816b3df",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 99
+            }
+          ]
+        },
+        {
+          "token": 100663686,
+          "method": "a.bv a.m::b(a.bv)",
+          "ilSha256": "f908e6a0a154c9c935a03148f765da6e8c9bbdc7ee77c0d1da77b756aa80af52",
+          "sites": [
+            {
+              "patch": "read-skinned-vertices",
+              "offset": 456
+            }
+          ]
+        },
+        {
+          "token": 100663687,
+          "method": "a.bo a.m::b(System.Collections.Generic.List`1<a.av>,a.bp)",
+          "ilSha256": "bcf316f2449a59bb34f657da56c24f0a88592d99ba801c6c2f4f23e4550a056c",
+          "sites": [
+            {
+              "patch": "read-static-vertices",
+              "offset": 617
+            },
+            {
+              "patch": "read-model-indices",
+              "offset": 990
+            }
+          ]
+        },
+        {
+          "token": 100663688,
+          "method": "a.b5 a.m::b(a.b5/a&)",
+          "ilSha256": "3aab6081c464ee6d6400145a42c2f105596f85788a01db5d024aa02a07168a1e",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 130
+            }
+          ]
+        },
+        {
+          "token": 100663691,
+          "method": "a.av a.m::b(System.String,a.n,System.Boolean)",
+          "ilSha256": "f73fa557a8deeee72e75063cb98e55ab3b67d2f709dde886bdf2a450ebae5d6e",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 18
+            },
+            {
+              "patch": "content-stream",
+              "offset": 65
+            }
+          ]
+        },
+        {
+          "token": 100663692,
+          "method": "a.bz a.m::d(System.String,System.Boolean)",
+          "ilSha256": "72c2b5f48441a60e5eb06f335f63bef8e3e99597ea680561008ffba61e264d3e",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 74
+            }
+          ]
+        },
+        {
+          "token": 100663704,
+          "method": "Microsoft.Xna.Framework.Graphics.Model a.m::c(System.String,Microsoft.Xna.Framework.Content.ContentManager)",
+          "ilSha256": "96d6eeee22278c03b6c41c64509cda36f9111f9a78ac54ffbc9074eb020b764c",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 88
+            }
+          ]
+        },
+        {
+          "token": 100663755,
+          "method": "System.Boolean a.bf::c(System.String)",
+          "ilSha256": "2f0acdabe346f73c48bace853214c2ea052deee35a94de1b52df7224bd378a4c",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 34
+            }
+          ]
+        },
+        {
+          "token": 100663946,
+          "method": "System.Boolean a.a.a.i::d(System.Int32,System.Int32)",
+          "ilSha256": "436585b91067ded539e508ef1f6a420436f76505261953652738b3c2affcab4b",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 120
+            },
+            {
+              "patch": "content-stream",
+              "offset": 275
+            }
+          ]
+        },
+        {
+          "token": 100663947,
+          "method": "System.Boolean a.a.a.i::c(System.String)",
+          "ilSha256": "3557965cbf78cf03ab634e7c5ca42aa6fb600ffa795d3c644bbf2f73c4418fe1",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 35
+            },
+            {
+              "patch": "content-stream",
+              "offset": 99
+            }
+          ]
+        },
+        {
+          "token": 100663835,
+          "method": "System.Void a.as::a(a.as/c,System.Single,Microsoft.Xna.Framework.Matrix[])",
+          "ilSha256": "8ec861bb3ff9e15ae5e03652c8984de61825aa851faeeb6c9fb28ec139806f3f",
+          "sites": [
+            {
+              "patch": "expand-orthographic-camera",
+              "offset": 213
+            },
+            {
+              "patch": "expand-orthographic-camera",
+              "offset": 712
+            }
+          ]
+        },
+        {
+          "token": 100664106,
+          "method": "System.Void a.r::o()",
+          "ilSha256": "8b8952a13799926d42d871b99d63a31e5ed2b094efb0453266d5ae247a6c1f19",
+          "sites": [
+            {
+              "patch": "matrix-transform",
+              "offset": 106
+            }
+          ]
+        },
+        {
+          "token": 100664189,
+          "method": "System.Void a.cc::a(Microsoft.Xna.Framework.Vector2,System.Single,System.Single,System.Single,System.Single,System.String)",
+          "ilSha256": "d6c44b9c5fe9c993176ef44dd93136fbcc092984f75342d43d68e83b487bd9a0",
+          "sites": [
+            {
+              "patch": "offset-ui-clip",
+              "offset": 199
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 215
+            },
+            {
+              "patch": "sprite-begin-blend",
+              "offset": 320
+            }
+          ]
+        },
+        {
+          "token": 100664390,
+          "method": "System.Void a.bm::g()",
+          "ilSha256": "84712bf64de7f89283a5997c9b76324dfb3fdf856a8c0037e79c612136ae4bbe",
+          "sites": [
+            {
+              "patch": "world-view-BasicEffect",
+              "offset": 65
+            }
+          ]
+        },
+        {
+          "token": 100664480,
+          "method": "System.Void a.an::i(a.an/b,a.l,System.Boolean)",
+          "ilSha256": "4b5b01527b9ec02c8a4ba0bf19366bd3ea5dc2d2d609025aea80a9c67aad8e24",
+          "sites": [
+            {
+              "patch": "expand-orthographic-camera",
+              "offset": 1001
+            }
+          ]
+        },
+        {
+          "token": 100664486,
+          "method": "System.Void a.an::j(System.Single,a.l)",
+          "ilSha256": "8b18eea80f8bca92a0cc1e0c735a1086f519d5a6f893a8c9f72e2b0d87622df4",
+          "sites": [
+            {
+              "patch": "expand-perspective-camera",
+              "offset": 2132
+            }
+          ]
+        },
+        {
+          "token": 100664573,
+          "method": "System.Void a.a.a.w::s(Microsoft.Xna.Framework.Content.ContentManager)",
+          "ilSha256": "2bc47069ff2abe3012d5d87da8ec1591539dae6388b99d59b63dde5e13198835",
+          "sites": [],
+          "iosBranch": {
+            "id": "skip-main-menu-exit-button",
+            "offset": 762,
+            "targetOffset": 892,
+            "reason": "Skip creating and registering the main menu's Exit button."
+          }
+        },
+        {
+          "token": 100664575,
+          "method": "System.Boolean a.a.a.w::t(a.a.d)",
+          "ilSha256": "a5640338b1275e3ac3ed7f888e4f6ab1ce827a4c38f539608054e833f2e7f8e5",
+          "sites": [],
+          "iosBranch": {
+            "id": "skip-main-menu-exit-action",
+            "offset": 170,
+            "targetOffset": 246,
+            "reason": "Skip the main menu's QuitGame action and confirmation dialog."
+          }
+        },
+        {
+          "token": 100664576,
+          "method": "System.Boolean a.a.a.w::a8(System.Int32,a.a.d)",
+          "ilSha256": "a2d8b018cbda29566b21ace2e3adcce78c24d53a962fd58b93ddbfaa8e6a5875",
+          "sites": [],
+          "iosBranch": {
+            "id": "skip-main-menu-exit-confirmation",
+            "offset": 17,
+            "targetOffset": 47,
+            "reason": "Consume the legacy Quit confirmation without changing the game state."
+          }
+        },
+        {
+          "token": 100664580,
+          "method": "System.Void a.a.a.w::ac()",
+          "ilSha256": "73dc33a736118f3399665d6ec9ac682679be2fdf6725ac84f9795ae0e93d2eb2",
+          "sites": [],
+          "iosBranch": {
+            "id": "skip-main-menu-back-exit",
+            "offset": 0,
+            "targetOffset": 27,
+            "reason": "Ignore Back at the main menu where it would quit the app."
+          }
+        },
+        {
+          "token": 100664614,
+          "method": "System.Void b.a::.ctor(Microsoft.Xna.Framework.Game)",
+          "ilSha256": "0e3e66dbc94bd13ae5b274ac19a551fc583ce8e7d4b5c6955e68b245fb935db8",
+          "sites": [
+            {
+              "patch": "content-manager",
+              "offset": 22
+            }
+          ]
+        },
+        {
+          "token": 100664618,
+          "method": "System.Void b.a::Draw(Microsoft.Xna.Framework.GameTime)",
+          "ilSha256": "094e35ae9f44d3b119c4eadff12bfec236f0287e51234aab5f04030a96869d50",
+          "sites": [
+            {
+              "patch": "sprite-begin",
+              "offset": 20
+            }
+          ]
+        },
+        {
+          "token": 100664683,
+          "method": "System.Boolean a.ba::q(System.String,a.ba&)",
+          "ilSha256": "966a24c77590b4127d5b47a00d151aecd4de89d873827aa68a3067c2bc66bec1",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 101
+            },
+            {
+              "patch": "content-stream",
+              "offset": 1409
+            }
+          ]
+        },
+        {
+          "token": 100665035,
+          "method": "a.y/a a.y::a(System.String,System.Boolean,System.IO.Stream&)",
+          "ilSha256": "f18ec226f29c50ec16c16f066e2f2541d8cf9fb60350baf23d46376c11ee93da",
+          "sites": [],
+          "storageHook": "System.Int32 Port.Bridge.FrameworkCompatibility::OpenOriginalSave(System.String,System.Boolean,System.IO.Stream&)"
+        },
+        {
+          "token": 100665095,
+          "method": "System.Boolean a.aj::g(System.String)",
+          "ilSha256": "570a5a4d3eda75c2d866e311da0049f97735539c0a31a0ac3abd08f1fd1e43ac",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 1
+            },
+            {
+              "patch": "content-stream",
+              "offset": 437
+            }
+          ]
+        },
+        {
+          "token": 100665131,
+          "method": "System.Boolean a.bg::b(System.String,SkinnedModel.LevelTemplate,System.Boolean)",
+          "ilSha256": "8de99b23282b5cff6f6975dae656c6158c89c4dec00a1d9c665f117a15de5b08",
+          "sites": [
+            {
+              "patch": "content-stream",
+              "offset": 1
+            }
+          ]
+        },
+        {
+          "token": 100665144,
+          "method": "System.Void a.bj::d(Microsoft.Xna.Framework.Matrix,Microsoft.Xna.Framework.Matrix)",
+          "ilSha256": "f9f05f410dfb1edce54582aef84e4fcb00a99a98adce97a21ef9621f719152b6",
+          "sites": [
+            {
+              "patch": "world-view-BasicEffect",
+              "offset": 74
+            },
+            {
+              "patch": "world-view-SkinnedEffect",
+              "offset": 155
+            },
+            {
+              "patch": "world-view-AlphaTestEffect",
+              "offset": 236
+            },
+            {
+              "patch": "world-view-EnvironmentMapEffect",
+              "offset": 311
+            }
+          ]
+        },
+        {
+          "token": 100665373,
+          "method": "System.Void a.u::.ctor(Microsoft.Xna.Framework.Game)",
+          "ilSha256": "453dc2d072f2b7e28690f42709554731e6e721260f875fd1f8b233c422dacad2",
+          "sites": [
+            {
+              "patch": "content-manager",
+              "offset": 86
+            }
+          ]
+        },
+        {
+          "token": 100665383,
+          "method": "System.Void a.u::Draw(Microsoft.Xna.Framework.GameTime)",
+          "ilSha256": "07a15ae08d0449aaa65dffeca663b9595b57ceab988856f1392cf6a6c6159c74",
+          "sites": [
+            {
+              "patch": "sprite-begin",
+              "offset": 6
+            }
+          ]
+        },
+        {
+          "token": 100665398,
+          "method": "System.Void a.a2::b1()",
+          "ilSha256": "a504d799ef033033c43f36d1542db68171542b2bcdbc87b146852cf5763c39e2",
+          "sites": [
+            {
+              "patch": "read-model-indices",
+              "offset": 154
+            },
+            {
+              "patch": "read-static-vertices",
+              "offset": 337
+            }
+          ]
+        }
+      ],
+      "friend": {
+        "name": "WPGame",
+        "reason": "The original entry references internal engine types and these two fields when opening its offline profile. Preserve that access for the fingerprinted entry assembly on the destination CLR.",
+        "fields": [
+          {
+            "token": 67109158,
+            "field": "IloMilo.GameEngine IloMilo.GameEngine::bn"
+          },
+          {
+            "token": 67109568,
+            "field": "Microsoft.Xna.Framework.GamerServices.SignedInGamer a.bi::z"
+          }
+        ]
+      }
+    },
+    {
+      "path": "WPGame.dll",
+      "sha256": "09a6a66c4bdf3787fcd4064bc79deb60d768dd6af43d3ba750ec641f685367c5",
+      "methods": [
+        {
+          "token": 100663299,
+          "method": "System.Void WPGame.Game1::Update(Microsoft.Xna.Framework.GameTime)",
+          "ilSha256": "48f9f8034243b5690964118d2c2a4ec5b33ec6058336f88b90d59dc93d5fff0b",
+          "sites": [
+            {
+              "patch": "report-update-error",
+              "offset": 108
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

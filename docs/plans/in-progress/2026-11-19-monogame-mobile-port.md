@@ -1,6 +1,6 @@
 # ilomilo MonoGame mobile implementation plan with future Quest support
 
-Date: 2026-11-19. Status as of 2026-11-27. Stages 0 through 2 are complete. DesktopGL and iOS preparation passed with all known ABI gaps recorded. Next is Stage 3, the compatibility bridge and guarded patches.
+Date: 2026-11-19. Status as of 2026-11-27. Stages 0 through 6 are complete. The physical iPhone passed persisted execution, content and audio validation, and the user confirmed the Stage 6 gameplay gate. Stage 7 is in progress. [iOS game host](../../runtime/ios-game.md) · [Stage 5 evidence](../../runtime/ios-content-probe.md)
 
 Architecture revision: 2026-11-21. The mobile release scope covers iOS and Android. Standalone Meta Quest 3 is a future target that informs runtime boundaries now.
 
@@ -201,6 +201,8 @@ Acceptance: repeat preparation with identical inputs produces identical gameplay
 
 #### Stage 3 Implement the compatibility bridge and guarded patches
 
+Status: complete, 2026-11-27. The shared bridge covers the platform ABI and reports unavailable services explicitly. Both targets verified 16 guarded call replacements. The DesktopGL CLR resolved 317 game types and five localization satellites, and the synthetic bridge checks passed. Platform motion and lifecycle integration in a running game remains part of iOS bring-up. [Compatibility bridge](../../compatibility/stage3-bridge.md)
+
 Map the actual reachable Windows Phone API surface: `PhoneApplicationService` lifecycle, accelerometer events, phone tasks, isolated storage, Xbox gamer services, achievements/leaderboards, and media interactions. Decide per call whether to preserve it through MonoGame, implement an OS adapter, provide an explicit offline equivalent, or remove an unreachable platform flow with a narrowly guarded patch. Inspect trial checks and game entitlement behavior explicitly before adapting service results.
 
 Create `patches/` specifications with original assembly hashes, exact signatures, expected IL structure, transformation reasons, and validation. Avoid broad success-returning stubs. Route sensor and lifecycle events onto the correct game thread and retain the original mobile update/draw behavior, with the explicit frame-ownership seams required for a future XR host.
@@ -208,6 +210,8 @@ Create `patches/` specifications with original assembly hashes, exact signatures
 Acceptance: synthetic bridge contract checks pass; unsupported reachable APIs fail with actionable diagnostics; guarded rewrites reject unexpected method bodies. All game types and their dependencies can load under the desktop runtime without unexplained missing references.
 
 #### Stage 4 Prove iOS execution before full gameplay work
+
+Status: complete, 2026-11-27. Build 3 imports the XAP on the arm64 Simulator and a physical iPhone 16 Pro. After reboot, the iPhone executed the persisted assemblies and activated the original reader on a normal Home Screen launch. The verified route uses the content-free Mono interpreter host with local XAP import. [iOS imported IL probe](../../runtime/ios-payload-probe.md)
 
 Use the matching MonoGame iOS host and runtime configuration to test loading a small locally prepared IL payload and then the actual ilomilo assembly set. Test reader activation and cross-assembly generic/reflection paths, not only a trivial delegate. For the preferred content-free host, import the XAP after installation, persist the prepared payload, and execute it on a normal launch after a force quit and reboot without a debugger or per-launch JIT service.
 
@@ -225,13 +229,19 @@ Inspect and decode all WMA streams and choose a proven MonoGame playback path on
 
 On a physical iPhone, every asset must load or have a documented, tested conversion. Required model, animation, font, level, and material data must render in probes. Verify playback of all 12 songs and 60 sound assets, including looping, timing, pause and resume, interruption recovery, and bounded audio memory.
 
+Build 4 passed on iPhone 16 Pro running iOS 27.2.1. All 497 XNBs loaded and matched the Simulator hashes. The render capture, playback and memory report, and manual interruption check close Stage 5. [Physical device results](../../runtime/ios-content-probe.md#recorded-validation)
+
 #### Stage 6 Reach the original menu and one complete level on iOS
+
+Status: complete, 2026-11-27. The user completed one level with sound on DesktopGL and later confirmed Stage 6 validation on the physical iPhone. [Host and validation](../../runtime/ios-game.md)
 
 Construct `WPGame.Game1` through a host that preserves original initialization and game-loop behavior. Resolve failures one at a time with exact logs. Verify aspect ratio, viewport, coordinate systems, depth/culling, transparency, skinned animation, lighting, and camera behavior using representative original assets. Add basic desktop mouse/keyboard controls for repeatable diagnosis.
 
 On a physical iPhone, verify that a cold launch reaches a stable title and menu, enters a playable level, switches characters, completes the level, and returns through the expected screens. Verify a save and a full process restart. Also exercise offscreen presentation and the identified camera and draw hooks with the original-game slice. Rendering must preserve simulation state and allow the view override to reach world effects while the UI stays usable. Record unresolved stereo restrictions for the Quest probe and label rendering or behavior conclusions as inferred when no original reference exists.
 
 #### Stage 7 Finish iOS input, lifecycle, and persistence
+
+Status: in progress, 2026-11-27. Build 14 implements safe-area touch mapping, focus and audio lifecycle handling, and recoverable saves. The signed update loaded the unchanged iPhone profile. The remaining hands-on input, audio and persistence checks keep device acceptance open. [Stage 7 validation](../../runtime/ios-game.md#stage-7)
 
 Preserve the original touch model while mapping window coordinates to the game's viewport. Validate multi-touch, gestures, accelerometer use or an explicit alternative, safe areas, high-DPI screens, supported orientations, and controller availability. Handle backgrounding, interruptions, focus loss, graphics resource recreation, and iOS audio-session changes without duplicate loops or subscriptions.
 

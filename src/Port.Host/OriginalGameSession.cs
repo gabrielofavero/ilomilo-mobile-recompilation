@@ -1,0 +1,226 @@
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Port.Bridge;
+using Port.Content;
+using GameMediaPlayer = Microsoft.Xna.Framework.Media.MediaPlayer;
+
+namespace Port.Host;
+
+internal sealed class OriginalGameSession : IDisposable
+{
+    private readonly BridgeSession bridge;
+    private readonly StreamWriter gameLog;
+    private readonly GamePresentation? presentation;
+    private readonly EventHandler<EventArgs>? originalMediaStateChanged;
+    private readonly EventHandler<EventArgs>? originalActiveSongChanged;
+    private GraphicsDevice? graphicsDevice;
+    private bool musicSuspended;
+    private bool disposed;
+
+    public OriginalGameSession(string payload, string logPath, string savePath, bool desktop = false,
+        string? probeOutput = null, bool traceTouches = false,
+        Func<(double X, double Y, double Z)?>? readAccelerometer = null,
+        Func<Game, Viewport, Rectangle>? readSafeArea = null)
+    {
+        payload = Path.GetFullPath(payload);
+        var contentRoot = Path.Combine(payload, "Content");
+        var assemblies = new PreparedAssemblies(payload);
+        OriginalLevelReader.Register(assemblies.Engine, assemblies.Skinning);
+        if (OperatingSystem.IsIOS())
+            ReadableBufferReaders.Register();
+        var entry = assemblies.Entry.GetType("WPGame.Game1", throwOnError: true)!;
+        var engine = entry.BaseType!;
+        var logField = engine.GetField("a2", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            ?? throw new MissingFieldException(engine.FullName, "a2");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(logPath))!);
+        Directory.CreateDirectory(savePath);
+        gameLog = new GameLog(logPath) { AutoFlush = true };
+        var scaleToDisplay = OperatingSystem.IsIOS();
+        var screen = scaleToDisplay ? engine.GetField("ao", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(engine.FullName, "ao") : null;
+        const BindingFlags staticGameMembers = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+        var buttonStates = scaleToDisplay ? engine.GetField("a7", staticGameMembers)
+            ?? throw new MissingFieldException(engine.FullName, "a7") : null;
+        var levelTouchReset = scaleToDisplay ? assemblies.Engine.GetType("a.bt", throwOnError: true)!
+            .GetMethod("c", staticGameMembers, Type.EmptyTypes)?.CreateDelegate<Action>()
+            ?? throw new MissingMethodException("a.bt", "c") : null;
+        int GetScreen() => Convert.ToInt32(screen!.GetValue(Game));
+        if (scaleToDisplay || probeOutput is not null)
+        {
+            var clock = probeOutput is null ? null : entry.GetField("clk", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingFieldException(entry.FullName, "clk");
+            presentation = new GamePresentation(scaleToDisplay, probeOutput, () => (int)clock!.GetValue(Game)!,
+                screen is null ? null : GetScreen, readSafeArea, CancelOriginalTouches, gameLog.WriteLine);
+        }
+        bridge = new BridgeSession(hasAccelerometer: readAccelerometer is not null)
+        {
+            OfflineTrial = false,
+            ContentFactory = (services, root) => new ExactContentManager(services,
+                root.Length == 0 ? payload : contentRoot),
+            OpenContent = path => OpenContentFile(payload, path),
+            Log = gameLog.WriteLine,
+            SaveDirectory = Path.GetFullPath(savePath),
+            BeginDraw = presentation is null ? null : presentation.Begin,
+            EndDraw = presentation is null ? null : presentation.End,
+            PresentationTarget = presentation is null ? null : presentation.Target,
+            OverrideView = presentation is null ? null : presentation.WorldView,
+            ExpandWorldProjection = scaleToDisplay ? presentation!.ExpandWorldProjection : null,
+            SpriteTransform = scaleToDisplay ? presentation!.SpriteTransform : null,
+            SplashPadding = scaleToDisplay ? presentation!.SplashPadding : null,
+            OffsetUiViewport = scaleToDisplay ? presentation!.OffsetUiViewport : null,
+            MapTouches = scaleToDisplay ? presentation!.MapTouches : null,
+            IsOriginalTitleScreen = screen is null ? null : () => GetScreen() == GamePresentation.TitleScreen,
+            TraceTouches = traceTouches
+        };
+        Game? game = null;
+        try
+        {
+            logField.SetValue(null, gameLog);
+            game = (Game)(Activator.CreateInstance(entry) ?? throw new InvalidOperationException("Game construction failed."));
+            var oldContent = game.Content;
+            game.Content = new ExactContentManager(game.Services, contentRoot);
+            oldContent.Dispose();
+            Game = game;
+            if (scaleToDisplay)
+            {
+                // The Windows Phone handler immediately resumes any paused song.
+                originalActiveSongChanged = OriginalMediaHandler("b");
+                originalMediaStateChanged = OriginalMediaHandler("a");
+                GameMediaPlayer.MediaStateChanged -= originalMediaStateChanged;
+                GameMediaPlayer.MediaStateChanged += OnMediaStateChanged;
+                Game.Window.OrientationChanged += OnOrientationChanged;
+            }
+            if (readAccelerometer is not null)
+                Game.Components.Add(new AccelerometerInput(Game, bridge, readAccelerometer));
+            if (desktop)
+            {
+                Game.IsMouseVisible = true;
+                var graphics = (GraphicsDeviceManager)Game.Services.GetService<IGraphicsDeviceManager>();
+                graphics.IsFullScreen = false;
+                graphics.ApplyChanges();
+            }
+            bridge.DispatchLifecycle(LifecycleEvent.Launch);
+        }
+        catch
+        {
+            ReleaseMediaHandlers();
+            game?.Dispose();
+            bridge.Dispose();
+            gameLog.Dispose();
+            throw;
+        }
+
+        EventHandler<EventArgs> OriginalMediaHandler(string name) =>
+            (engine.GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic,
+                [typeof(object), typeof(EventArgs)]) ?? throw new MissingMethodException(engine.FullName, name))
+            .CreateDelegate<EventHandler<EventArgs>>(Game);
+
+        void CancelOriginalTouches(int? currentScreen)
+        {
+            if (currentScreen == GamePresentation.TitleScreen && bridge!.CancelTitleTouch() &&
+                buttonStates?.GetValue(null) is Array states)
+                Array.Clear(states, 200, 1); // The original input loop's left-button slot.
+            if (currentScreen == 11)
+                levelTouchReset?.Invoke();
+        }
+    }
+
+    public Game Game { get; }
+
+    public void Run()
+    {
+        Game.Run();
+        if (OperatingSystem.IsIOS())
+        {
+            graphicsDevice = Game.GraphicsDevice;
+            graphicsDevice.DeviceReset += OnGraphicsReset;
+        }
+    }
+
+    public void DispatchLifecycle(LifecycleEvent change)
+    {
+        gameLog.WriteLine($"Lifecycle {change}.");
+        bridge.DispatchLifecycle(change);
+    }
+
+    public void CancelTouches() => presentation?.CancelTouches();
+
+    public void SetMusicSuspended(bool suspended) => musicSuspended = suspended;
+
+    public void Record(string message) => gameLog.WriteLine(message);
+
+    private void OnMediaStateChanged(object? sender, EventArgs args)
+    {
+        if (!musicSuspended)
+            originalMediaStateChanged?.Invoke(sender, args);
+    }
+
+    private void OnOrientationChanged(object? sender, EventArgs args) => presentation?.CancelTouches();
+
+    private void OnGraphicsReset(object? sender, EventArgs args) => presentation?.RefreshSurface();
+
+    private void ReleaseMediaHandlers()
+    {
+        if (originalMediaStateChanged is not null)
+            GameMediaPlayer.MediaStateChanged -= OnMediaStateChanged;
+        if (originalActiveSongChanged is not null)
+            GameMediaPlayer.ActiveSongChanged -= originalActiveSongChanged;
+    }
+
+    private static Stream OpenContentFile(string payload, string path)
+    {
+        path = path.Replace('\\', '/');
+        var fullPath = Path.GetFullPath(path, payload);
+        if (!fullPath.StartsWith(Path.Combine(payload, "Content") + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal))
+            throw new FileNotFoundException($"Content stream is outside the staged content: {path}");
+        return File.OpenRead(fullPath);
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+        disposed = true;
+        try
+        {
+            bridge.DispatchLifecycle(LifecycleEvent.Close);
+        }
+        finally
+        {
+            ReleaseMediaHandlers();
+            if (OperatingSystem.IsIOS())
+                Game.Window.OrientationChanged -= OnOrientationChanged;
+            if (graphicsDevice is not null)
+                graphicsDevice.DeviceReset -= OnGraphicsReset;
+            presentation?.Dispose();
+            Game.Dispose();
+            bridge.Dispose();
+            gameLog.Dispose();
+        }
+    }
+
+    private sealed class GameLog(string path) : StreamWriter(path)
+    {
+        private readonly object sync = new();
+
+        public override void WriteLine(string? value)
+        {
+            lock (sync)
+                base.WriteLine(value);
+        }
+    }
+
+    private sealed class AccelerometerInput(Game game, BridgeSession bridge,
+        Func<(double X, double Y, double Z)?> readAccelerometer) : GameComponent(game)
+    {
+        public override void Update(GameTime gameTime)
+        {
+            if (readAccelerometer() is { } reading)
+                bridge.PostAccelerometer(reading.X, reading.Y, reading.Z);
+            bridge.Pump();
+        }
+    }
+}

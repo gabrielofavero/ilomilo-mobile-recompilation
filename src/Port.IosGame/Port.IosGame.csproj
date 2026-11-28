@@ -5,15 +5,21 @@
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64' Or '$(RuntimeIdentifiers)' == 'iossimulator-arm64'">$(MSBuildProjectDirectory)/packages.simulator.lock.json</NuGetLockFilePath>
-    <ApplicationId>org.ilomilo.recompilation.smoke</ApplicationId>
-    <ApplicationTitle>ilomilo smoke</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
+    <IlomiloIosGameBundleIdentifier Condition="'$(IlomiloIosGameBundleIdentifier)' == ''">org.ilomilo.recompilation</IlomiloIosGameBundleIdentifier>
+    <ApplicationId>$(IlomiloIosGameBundleIdentifier)</ApplicationId>
+    <ApplicationTitle>ilomilo</ApplicationTitle>
+    <AppIcon>AppIcon</AppIcon>
+    <ApplicationVersion>14</ApplicationVersion>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <MtouchLink>None</MtouchLink>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <UseInterpreter>true</UseInterpreter>
+    <MtouchUseLlvm>false</MtouchUseLlvm>
+    <IpaPackagePath Condition="'$(IpaPackagePath)' == '' And '$(IpaPackageDir)' == '' And '$(IpaPackageName)' == ''">$(MSBuildProjectDirectory)/../../out/builds/ios/ilomilo.ipa</IpaPackagePath>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="MonoGame.Framework.iOS" Version="[$(MonoGameVersion)]" />
-    <PackageReference Include="MonoGame.Library.OpenAL" Version="[1.24.3.4]" />
-    <Compile Include="../Port.Smoke/SmokeGame.cs" Link="SmokeGame.cs" />
+    <ProjectReference Include="../Port.IosBridge/Port.IosBridge.csproj" />
+    <Compile Include="../Port.Content/*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../Port.Host/*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

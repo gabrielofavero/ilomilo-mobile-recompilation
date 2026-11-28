@@ -199,11 +199,13 @@ def target_files(platform, env):
     return profile, framework, runtime_paths
 
 
-def tool_files(profile):
-    sources = [CATALOG, TARGETS, DEFERRED, ROOT / "global.json", ROOT / "Directory.Build.props",
+def tool_files(profile, patch_plan):
+    sources = [CATALOG, TARGETS, DEFERRED, patch_plan, ROOT / "global.json", ROOT / "Directory.Build.props",
                ROOT / "NuGet.Config", ROOT / profile["packageLock"], ROOT / "tools/inspect_game.py",
                Path(__file__).resolve()]
-    for directory in [TOOL, ROOT / "src/Port.Analysis", ROOT / "src/Port.Prepare"]:
+    directories = {TOOL, ROOT / "src/Port.Analysis", ROOT / "src/Port.Prepare", ROOT / "src/Port.Bridge",
+                   (ROOT / profile["bridgeProject"]).parent}
+    for directory in directories:
         sources.extend(p for p in directory.iterdir()
                        if p.suffix in (".cs", ".csproj") or p.name == "packages.lock.json")
     return {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(sources)}
@@ -243,12 +245,21 @@ def prepare(xap, platform, fresh=False):
 def prepare_verified(archive, version, platform, fresh):
     env = tool_environment()
     profile, framework, runtime_paths = target_files(platform, env)
+    patch_plan = ROOT / "patches" / f"{version['id']}.json"
+    tools = tool_files(profile, patch_plan)
+    bridge_project = ROOT / profile["bridgeProject"]
+    build_options = ["-c", "Release", "--nologo", "-m:1", "-nr:false",
+                     "-p:UseSharedCompilation=false", "-p:RestoreLockedMode=true"]
+    subprocess.run(["dotnet", "build", str(bridge_project), *build_options], cwd=ROOT, env=env, check=True)
+    bridge = bridge_project.parent / "bin/Release" / profile["bridgeFramework"] / "Port.Bridge.dll"
     inputs = {
-        "schemaVersion": 1, "version": version["id"], "xapSha256": version["xapSha256"],
+        "schemaVersion": 2, "version": version["id"], "xapSha256": version["xapSha256"],
         "platform": platform, "framework": {profile["frameworkPackage"]: digest(framework)},
         "runtime": {name: digest(path) for name, path in runtime_paths},
-        "toolsAndPolicies": tool_files(profile),
+        "bridgeSha256": digest(bridge), "toolsAndPolicies": tools,
     }
+    if tools != tool_files(profile, patch_plan):
+        raise ValueError("Preparation inputs changed during bridge build; retry with stable inputs")
     key = sha(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode("utf-8"))
     parent = private_directory(PRIVATE, "prepared", platform)
     destination = parent / key
@@ -257,8 +268,7 @@ def prepare_verified(archive, version, platform, fresh):
         verify_version(destination, inputs)
         return destination
 
-    subprocess.run(["dotnet", "build", str(TOOL), "-c", "Release", "--nologo", "-m:1", "-nr:false",
-                    "-p:UseSharedCompilation=false", "-p:RestoreLockedMode=true"], cwd=ROOT, env=env, check=True)
+    subprocess.run(["dotnet", "build", str(TOOL), *build_options], cwd=ROOT, env=env, check=True)
 
     main_assemblies = version["assemblies"] | version["satelliteAssemblies"]
     for path, expected in main_assemblies.items():
@@ -273,11 +283,18 @@ def prepare_verified(archive, version, platform, fresh):
     with tempfile.TemporaryDirectory(prefix=".staging-", dir=parent) as directory:
         staging = Path(directory)
         payload = staging / "payload"
+        payload.mkdir()
+        staged_bridge = payload / bridge.name
+        shutil.copyfile(bridge, staged_bridge)
+        if digest(staged_bridge) != inputs["bridgeSha256"]:
+            raise ValueError("Bridge changed during staging; retry with stable inputs")
         request = staging / "request.json"
         report_path = staging / "abi.json"
         json_write(request, {
             "original": str(original), "prepared": str(payload),
             "assemblyPaths": sorted(main_assemblies), "frameworkPath": str(framework),
+            "bridgePath": str(staged_bridge), "patchPlan": str(patch_plan),
+            "platform": platform,
             "runtimePaths": [str(path) for _, path in runtime_paths],
             "readerTypes": [{"name": name, "family": family} for name, family in sorted(readers)],
         })
@@ -311,7 +328,7 @@ def prepare_verified(archive, version, platform, fresh):
                 target.write_bytes(rewrite_xnb(source.read_bytes(), bindings))
             else:
                 shutil.copyfile(source, target)
-        if (inputs["toolsAndPolicies"] != tool_files(profile) or
+        if (inputs["toolsAndPolicies"] != tool_files(profile, patch_plan) or
                 inputs["framework"][profile["frameworkPackage"]] != digest(framework) or
                 any(inputs["runtime"][name] != digest(path) for name, path in runtime_paths)):
             raise ValueError("Preparation inputs changed during the run; retry with stable inputs")

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.0</TargetFramework>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">ios-arm64</RuntimeIdentifier>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">$(MSBuildProjectDirectory)/packages.simulator.lock.json</NuGetLockFilePath>
+    <ApplicationId>$(IlomiloIosBundleIdentifier)</ApplicationId>
+    <ApplicationTitle>ilomilo content probe</ApplicationTitle>
+    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <MtouchLink>None</MtouchLink>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <UseInterpreter>true</UseInterpreter>
+    <MtouchUseLlvm>false</MtouchUseLlvm>
+    <IpaPackagePath Condition="'$(IpaPackagePath)' == '' And '$(IpaPackageDir)' == '' And '$(IpaPackageName)' == ''">$(MSBuildProjectDirectory)/../../out/builds/ios/Port.IosContentProbe.ipa</IpaPackagePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Port.IosBridge/Port.IosBridge.csproj" />
+    <Compile Include="../../src/Port.Content/*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../tools/content-probe/*.cs" Exclude="../../tools/content-probe/Program.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../src/Port.Host/PreparedAssemblies.cs" Link="PreparedAssemblies.cs" />
+  </ItemGroup>
+</Project>

@@ -3,7 +3,9 @@
     "frameworkPackage": "monogame.framework.desktopgl/3.8.6.1/lib/net8.0/MonoGame.Framework.dll",
     "frameworkSha256": "19934a249f8cd66d47c5eaff3bfbc71bc5659ff6ceef0a7208ce7d3bcba415c7",
     "runtimeDirectories": ["shared/Microsoft.NETCore.App/10.0.10"],
-    "packageLock": "src/Port.Smoke/packages.lock.json"
+    "packageLock": "src/Port.Smoke/packages.lock.json",
+    "bridgeProject": "src/Port.Bridge/Port.Bridge.csproj",
+    "bridgeFramework": "net10.0"
   },
   "ios": {
     "frameworkPackage": "monogame.framework.ios/3.8.6.1/lib/net8.0-ios18.0/MonoGame.Framework.dll",
@@ -13,6 +15,8 @@
       "packs/Microsoft.NETCore.App.Runtime.Mono.ios-arm64/10.0.10/runtimes/ios-arm64/native/System.Private.CoreLib.dll",
       "packs/Microsoft.iOS.Runtime.ios.net10.0_26.0/26.0.11017/runtimes/ios/lib/net10.0"
     ],
-    "packageLock": "src/Port.IosGame/packages.lock.json"
+    "packageLock": "src/Port.IosGame/packages.lock.json",
+    "bridgeProject": "src/Port.IosBridge/Port.IosBridge.csproj",
+    "bridgeFramework": "net10.0-ios26.0"
   }
 }

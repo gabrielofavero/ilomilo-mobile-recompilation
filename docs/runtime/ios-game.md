@@ -4,32 +4,35 @@ The iOS host runs the prepared `WPGame.Game1` under the Mono interpreter. The ho
 
 ## Prepare and run
 
-Use the pinned .NET and Xcode toolchain from the [smoke host guide](../foundation/smoke-hosts.md). Set `FFMPEG` to a local FFmpeg executable that has the AAC and Vorbis encoders. Use Python 3.12.
+Use the pinned .NET and Xcode toolchain from the [smoke host guide](../foundation/smoke-hosts.md). Download the FFmpeg source archive once on the build machine. The build checks the archive hash and compiles the ASF demuxer and WMA v2 decoder for the selected iOS target. The app uses AudioToolbox to write AAC tracks. The decoder configuration is in `src/Port.IosGame/Native/build-wma.sh`, and the app bundle includes FFmpeg’s LGPL 2.1 license. [FFmpeg source releases](https://ffmpeg.org/releases/)
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_26.0.1.app/Contents/Developer
-python3 tools/prepare_game.py --platform ios
-mkdir -p private/ios/stage6
-python3 tools/content-prepare/prepare.py --prepared "$ios_prepared_version" \
-  --ffmpeg "$FFMPEG" --probe-zip private/ios/stage6/GamePayload.zip
+mkdir -p out/deps/cache
+curl -fL https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz \
+  -o out/deps/cache/ffmpeg-8.0.1.tar.xz
+dotnet build src/Port.IosGame -c Release -r ios-arm64 -p:RestoreLockedMode=true \
+  -p:EnableCodeSigning=false -p:BuildIpa=true
+```
 
+Sign and install `out/builds/ios/ilomilo.ipa` through the [existing Sideloadly workflow](../foundation/smoke-hosts.md#ios-arm64). Copy your original ilomilo v1.2.0.0 XAP to **Files → On My iPhone → ilomilo** or use the installed bundle identifier to copy it via Xcode. The app accepts any filename with a `.xap` extension and expects one XAP in Documents.
+
+```sh
+xcrun devicectl device copy to --device "$game_device" --domain-type appDataContainer \
+  --domain-identifier "$game_bundle" --source 'game/ilomilo v1.2.0.0.xap' \
+  --destination Documents/Import.xap
+```
+
+Open ilomilo and wait for the first import to finish. If you opened the app before copying the XAP, return after copying it and tap **Retry**. The app verifies the XAP fingerprint, rewrites the assemblies for its bundled runtime, extracts the content, and converts the music and cubemap. After a successful import, choose **Delete XAP** to remove the source from Documents or **Keep XAP** to leave it there. Either choice starts the game. Later launches reuse the prepared files under Application Support and skip the prompt. `Documents/game.log` records `new XAP import` on the first launch and `cached XAP` on later launches. Existing installations can still open content already staged by an older build. Saves remain in their separate Application Support directory.
+
+For a simulator build, use the normal SDK output path.
+
+```sh
 dotnet build src/Port.IosGame -c Release -r iossimulator-arm64 -p:RestoreLockedMode=true
 xcrun simctl install booted src/Port.IosGame/bin/Release/net10.0-ios26.0/iossimulator-arm64/Port.IosGame.app
 sim_data=$(xcrun simctl get_app_container booted org.ilomilo.recompilation data)
-cp private/ios/stage6/GamePayload.zip "$sim_data/Documents/"
+cp 'game/ilomilo v1.2.0.0.xap' "$sim_data/Documents/Import.xap"
 xcrun simctl launch --terminate-running-process booted org.ilomilo.recompilation
-```
-
-Set `ios_prepared_version` to the version directory printed by the assembly preparation command. The private ZIP carries the prepared assemblies, converted audio and content. If an update changes the assembly patches, copy its matching ZIP and relaunch the app. The app stages the ZIP in Application Support and keeps the selected payload available for future launches. The save directory is separate under Application Support. The `Documents/game.log` file records startup and save activity.
-
-Build the unsigned device IPA and use the same Sideloadly signing workflow as the earlier probes. Each package build replaces `out/builds/ios/ilomilo.ipa`, and content preparation replaces `private/ios/stage6/GamePayload.zip`. Use the final bundle identifier reported after signing when copying the ZIP into the installed app's `Documents` directory. The IPA contains the host and its runtime. Keep the ZIP private.
-
-```sh
-dotnet build src/Port.IosGame -c Release -r ios-arm64 -p:RestoreLockedMode=true \
-  -p:EnableCodeSigning=false -p:BuildIpa=true
-xcrun devicectl device copy to --device "$game_device" --domain-type appDataContainer \
-  --domain-identifier "$game_bundle" --source private/ios/stage6/GamePayload.zip \
-  --destination Documents/GamePayload.zip
 ```
 
 On DesktopGL, prepare the `desktopgl` target and pass its version directory to the same content preparation tool. Pass the resulting content `payload` directory to the runner. The runner stores saves next to the log under `Saves/`.
@@ -46,6 +49,10 @@ The iOS host renders into a shared surface sized to the native display’s aspec
 
 ## Validation
 
+- Build 17 passed the Retry flow on the iPhone 17 Simulator. The test opened with no XAP, staged one while the app was running, reactivated the app and tapped **Retry**. The same session reached the delete prompt and then the title screen. Captures and UI test results are under `out/ios-xap-retry/`. The unsigned ARM64 IPA SHA-256 is `33a2431a41ef3ceefb88da7612447bce091d50a8d9020c2594702c7907ec4c4c`.
+- Build 16 passed both native alert choices on the iPhone 17 Simulator. **Keep XAP** preserved the source byte for byte. **Delete XAP** removed it and left the prepared import available for a cold relaunch. Logs and UI test results are under `out/ios-xap-prompt/`. The unsigned ARM64 IPA SHA-256 is `de01747408dbcca4c5084e7e6d0d091a2e37ea0c026567b14eb4ecf131abe0ee`.
+- Build 15 reached the title on a clean iPhone 17 Simulator running iOS 26.0 after importing the original XAP. The import published 925 files and applied 65 guarded patches. The eight assemblies and 905 non-audio-conversion content files matched the previous prepared package byte for byte. The import produced 12 AAC tracks. A cold relaunch after moving the XAP out of Documents reached the title again and logged `cached XAP`. Logs and screenshots are under `out/ios-xap-check/`.
+- The unsigned ARM64 IPA for build 15 has SHA-256 `a79ef090a67c12f345cb5f8ab80c13f268b8618cb79cea4a26efb1a8d43b7280`. The archive contains the importer and decoder. Build 15 physical-device launch verification is pending.
 - The user completed a level on DesktopGL with working gameplay and sound.
 - Build 6 displayed the original title on the arm64 iPhone Simulator and restarted from the persisted payload with the ZIP set aside. The title capture displays the world and centered copyright text at a 5:3 aspect ratio. The 800×480 offscreen capture used a 1440×960 presentation viewport, recorded zero updates during the draw, and confirmed the view override reached BasicEffect and SkinnedEffect. The other patched effect types still need visual coverage. The iOS host retains the original XNB buffer bytes for the engine’s mesh reads because OpenGL ES rejects GPU buffer reads.
 - Deterministic preparation passed with zero unexplained ABI issues for DesktopGL and iOS. All 22 Python tests and the DesktopGL bridge checks passed, including a save-stream round trip across bridge sessions.

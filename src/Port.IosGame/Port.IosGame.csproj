@@ -9,17 +9,33 @@
     <ApplicationId>$(IlomiloIosGameBundleIdentifier)</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
     <AppIcon>AppIcon</AppIcon>
-    <ApplicationVersion>14</ApplicationVersion>
+    <ApplicationVersion>17</ApplicationVersion>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <MtouchLink>None</MtouchLink>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <UseInterpreter>true</UseInterpreter>
     <MtouchUseLlvm>false</MtouchUseLlvm>
     <IpaPackagePath Condition="'$(IpaPackagePath)' == '' And '$(IpaPackageDir)' == '' And '$(IpaPackageName)' == ''">$(MSBuildProjectDirectory)/../../out/builds/ios/ilomilo.ipa</IpaPackagePath>
+    <WmaBuildDirectory>$(MSBuildProjectDirectory)/../../out/ios-wma/$(RuntimeIdentifier)</WmaBuildDirectory>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Port.IosBridge/Port.IosBridge.csproj" />
+    <ProjectReference Include="../Port.Prepare/Port.Prepare.csproj" />
+    <BundleResource Include="../../config/supported-versions.json" Link="Preparation/supported-versions.json" />
+    <BundleResource Include="../../patches/ilomilo-wp-1.2.0.0.json" Link="Preparation/ilomilo-wp-1.2.0.0.json" />
+    <BundleResource Include="$(WmaBuildDirectory)/ffmpeg-8.0.1/COPYING.LGPLv2.1" Link="Licenses/FFmpeg.txt" />
+    <NativeReference Include="$(WmaBuildDirectory)/libIlomiloWma.a">
+      <Kind>Static</Kind>
+      <Frameworks>AudioToolbox CoreFoundation</Frameworks>
+      <LinkerFlags>-u _ilomilo_convert_wma</LinkerFlags>
+    </NativeReference>
     <Compile Include="../Port.Content/*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Port.Host/*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
+  <Target Name="BuildWmaDecoder" BeforeTargets="_ResolveNativeReferences;PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="Native/build-wma.sh;Native/wma.c;../../out/deps/cache/ffmpeg-8.0.1.tar.xz"
+          Outputs="$(WmaBuildDirectory)/libIlomiloWma.a">
+    <Exec Command="bash &quot;$(MSBuildProjectDirectory)/Native/build-wma.sh&quot; $(RuntimeIdentifier)" />
+  </Target>
 </Project>

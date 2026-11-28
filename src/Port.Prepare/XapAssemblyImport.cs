@@ -12,10 +12,17 @@ public static class XapAssemblyImport
         string frameworkPath, string bridgePath, string[] runtimePaths)
     {
         using var source = File.OpenRead(xapPath);
+        return Prepare(source, destination, configuration, frameworkPath, bridgePath, runtimePaths);
+    }
+
+    public static ImportedAssemblies Prepare(Stream source, string destination, string configuration,
+        string frameworkPath, string bridgePath, string[] runtimePaths)
+    {
+        source.Position = 0;
         var hash = Convert.ToHexStringLower(SHA256.HashData(source));
         var version = FindVersion(configuration, hash);
         source.Position = 0;
-        using var archive = new ZipArchive(source, ZipArchiveMode.Read);
+        using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         if (archive.Entries.Count != version.ZipEntries)
             throw new InvalidDataException("The XAP entry count does not match the supported version.");
 

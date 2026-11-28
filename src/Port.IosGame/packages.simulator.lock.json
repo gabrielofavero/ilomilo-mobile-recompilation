@@ -8,6 +8,11 @@
         "resolved": "10.0.10",
         "contentHash": "f5VCIE7AJpd5YvzNTeMGVzQIgyE9tX+AreTYwQF+REbu+DZo/2Ae+jNSwhPEYrVz6RRkd7y8ubXjk6Nn6Ka+Cg=="
       },
+      "Mono.Cecil": {
+        "type": "Transitive",
+        "resolved": "0.11.6",
+        "contentHash": "f33RkDtZO8VlGXCtmQIviOtxgnUdym9xx/b1p9h91CRGOsJFxCFOFK1FDbVt1OCf1aWwYejUFa2MOQyFWTFjbA=="
+      },
       "MonoGame.Framework.iOS": {
         "type": "Transitive",
         "resolved": "3.8.6.1",
@@ -21,11 +26,23 @@
         "resolved": "1.24.3.4",
         "contentHash": "/FhE0hblY9owGPvIHnMbH+6kXtjfl+/t3Cm776RQiZnGyxGy2Qd9pTAzclLuMO8pvtjiGLYkkRwjRciUA4XFyQ=="
       },
+      "port.analysis": {
+        "type": "Project",
+        "dependencies": {
+          "Mono.Cecil": "[0.11.6, 0.11.6]"
+        }
+      },
       "Port.Bridge": {
         "type": "Project",
         "dependencies": {
           "MonoGame.Framework.iOS": "[3.8.6.1, 3.8.6.1]",
           "MonoGame.Library.OpenAL": "[1.24.3.4, 1.24.3.4]"
+        }
+      },
+      "port.prepare": {
+        "type": "Project",
+        "dependencies": {
+          "Port.Analysis": "[1.0.0, )"
         }
       }
     },

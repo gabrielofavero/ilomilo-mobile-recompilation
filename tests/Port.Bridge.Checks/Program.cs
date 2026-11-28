@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using Microsoft.Devices.Sensors;
 using Microsoft.Phone.Shell;
@@ -8,8 +7,10 @@ using Microsoft.Xna.Framework.GamerServices;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input.Touch;
 using Port.Bridge;
+using Port.Content;
 using Port.Host;
 using Port.IosGame;
+using Port.Prepare;
 
 CheckLifecycleAndMotion();
 CheckOfflineServices();
@@ -19,7 +20,7 @@ CheckExpandedCanvas();
 CheckOriginalTouchStates();
 CheckMappedTouches();
 CheckSaveStreams();
-CheckPayloadReplacement();
+CheckStagedContent();
 if (args.Length == 1)
 {
     var loadedBridge = typeof(BridgeSession).Assembly.Location;
@@ -291,7 +292,7 @@ static void CheckSaveStreams()
     }
 }
 
-static void CheckPayloadReplacement()
+static void CheckStagedContent()
 {
     var directory = Directory.CreateTempSubdirectory("ilomilo-stage-");
     try
@@ -301,29 +302,63 @@ static void CheckPayloadReplacement()
         var saves = Directory.CreateDirectory(Path.Combine(support, "Saves")).FullName;
         var profile = Path.Combine(saves, "profile.imp");
         File.WriteAllText(profile, "separate save");
-        var archivePath = Path.Combine(documents, "GamePayload.zip");
+        var bundle = directory.FullName;
+        var importStarts = 0;
+        StagedGame Open() => StagedGame.Open(documents, support, bundle, () => importStarts++);
+        RequireThrows<FileNotFoundException>(() => Open(), "Copy your ilomilo");
+        Require(importStarts == 0, "A missing XAP should show instructions without reporting import progress");
 
-        InstallFixture("first");
-        var first = StagedGame.Open(documents, support, out var recovered);
-        Require(!recovered, "The first package must become the active payload");
-        File.WriteAllText(archivePath, "partial replacement");
-        Require(StagedGame.Open(documents, support, out recovered) == first && recovered,
-            "A broken replacement must leave the last payload selected");
-        InstallFixture("second");
-        var second = StagedGame.Open(documents, support, out recovered);
-        File.Delete(archivePath);
-        Require(second != first && !recovered && StagedGame.Open(documents, support, out _) == second &&
-            File.ReadAllText(profile) == "separate save", "Reimport and relaunch must retain the separate profile");
+        var fingerprint = new string('a', 64);
+        var payload = Path.Combine(support, "GamePayload", fingerprint);
+        var content = Directory.CreateDirectory(Path.Combine(payload, "Content")).FullName;
+        foreach (var name in new[] { "WPGame.dll", "IloMilo.dll", "SkinnedModel.dll" })
+            File.WriteAllText(Path.Combine(payload, name), "fixture");
+        File.WriteAllText(Path.Combine(support, "GamePayload", "current"), fingerprint);
+        File.WriteAllText(Path.Combine(content, "fixture.xnb"), "phone texture");
 
-        void InstallFixture(string value)
+        var staged = Open();
+        Require(staged.Payload == payload && !staged.FirstImport, "A legacy payload counts as an existing install");
+        Require(importStarts == 0, "An existing payload should open without reporting import progress");
+        var textures = EnhancedTextures.Inspect(documents, support, payload);
+        Require(textures.PendingCount == 0 && textures.Content.Count == 0, "An unmapped payload uses its existing textures");
+
+        var enhanced = new Dictionary<string, byte[]> { ["Content/fixture.xnb"] = "enhanced texture"u8.ToArray() };
+        var services = new GameServiceContainer();
+        using var baseManager = new ExactContentManager(services, content);
+        using var contentManager = new ExactContentManager(services, content, enhanced, "Content/");
+        using var payloadManager = new ExactContentManager(services, payload, enhanced);
+        Require(Read(baseManager, "fixture.xnb") == "phone texture" &&
+            Read(contentManager, "fixture.xnb") == "enhanced texture" &&
+            Read(payloadManager, "Content/fixture.xnb") == "enhanced texture" &&
+            File.ReadAllText(profile) == "separate save", "Both asset roots use the overlay with the save intact");
+
+        var configuration = Directory.CreateDirectory(Path.Combine(bundle, "Preparation")).FullName;
+        File.WriteAllText(Path.Combine(configuration, "supported-versions.json"), $$$"""
+            {"schemaVersion":1,"versions":[
+                {"id":"fixture","xapSha256":"{{{fingerprint}}}","zipEntries":0,"assemblies":{},"satelliteAssemblies":{}}
+            ]}
+            """);
+        File.WriteAllText(Path.Combine(documents, "Import.xap"), "unsupported XAP");
+        RequireThrows<InvalidDataException>(() => Open(), "The XAP fingerprint is unsupported");
+        Require(importStarts == 1, "A new XAP import attempt should report progress once");
+
+        var cache = Path.Combine(support, "ImportedXap-v1");
+        var cachedPayload = Path.Combine(cache, "payload");
+        var cubemap = Path.Combine(cachedPayload, XapContent.Cubemap);
+        Directory.CreateDirectory(Path.GetDirectoryName(cubemap)!);
+        File.WriteAllText(cubemap, "cached cubemap");
+        var audio = Directory.CreateDirectory(Path.Combine(cachedPayload, "Content", "audio"));
+        File.WriteAllText(Path.Combine(audio.FullName, "title.m4a"), "cached music");
+        File.WriteAllText(Path.Combine(cache, "receipt.json"), $$$"""
+            {"version":"fixture","xapSha256":"{{{fingerprint}}}","appliedPatches":0,"hashes":{}}
+            """);
+        Require(Open().Source == "cached XAP" && importStarts == 1,
+            "A cached XAP should open without reporting import progress even if Documents still contains a XAP");
+
+        static string Read(ExactContentManager manager, string path)
         {
-            File.Delete(archivePath);
-            using var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create);
-            foreach (var name in new[] { "WPGame.dll", "IloMilo.dll", "SkinnedModel.dll", "Content/fixture" })
-            {
-                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
-                writer.Write(value);
-            }
+            using var reader = new StreamReader(manager.OpenFile(path));
+            return reader.ReadToEnd();
         }
     }
     finally

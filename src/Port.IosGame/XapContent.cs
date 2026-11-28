@@ -52,7 +52,29 @@ internal static class XapContent
     private static extern int ConvertWma([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 
-    private static byte[] RewriteSong(byte[] data, string originalName, string newName)
+    public static void ConvertDonorMusic(string source, string destination)
+    {
+        var status = ConvertDonorWav(source, destination);
+        if (status != 0 || new FileInfo(destination).Length == 0)
+            throw new InvalidDataException($"Could not convert {Path.GetFileName(source)} to Apple Lossless (status {status}).");
+    }
+
+    [DllImport("__Internal", EntryPoint = "ilomilo_convert_donor_wav")]
+    private static extern int ConvertDonorWav([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
+
+    public static void ConvertDonorEffect(string source, string destination)
+    {
+        var status = ConvertEffectWav(source, destination);
+        if (status != 0 || new FileInfo(destination).Length == 0)
+            throw new InvalidDataException($"Could not decode {Path.GetFileName(source)} to PCM (status {status}).");
+    }
+
+    [DllImport("__Internal", EntryPoint = "ilomilo_convert_effect_wav")]
+    private static extern int ConvertEffectWav([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
+
+    internal static byte[] RewriteSong(byte[] data, string originalName, string newName, int? durationMilliseconds = null)
     {
         using var reader = new BinaryReader(new MemoryStream(data));
         var readers = ReadHeader(reader, ReaderNamespace + "SongReader");
@@ -70,7 +92,15 @@ internal static class XapContent
         using var writer = new BinaryWriter(result);
         writer.Write(data.AsSpan(0, start));
         writer.Write(newName);
-        writer.Write(data.AsSpan(duration));
+        if (durationMilliseconds is { } replacement)
+        {
+            writer.Write(data.AsSpan(duration, data.Length - duration - sizeof(int)));
+            writer.Write(replacement);
+        }
+        else
+        {
+            writer.Write(data.AsSpan(duration));
+        }
         return Finish(result);
     }
 

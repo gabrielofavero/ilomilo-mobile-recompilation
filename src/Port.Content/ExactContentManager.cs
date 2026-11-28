@@ -5,9 +5,17 @@ namespace Port.Content;
 internal sealed class ExactContentManager : ContentManager
 {
     private readonly Dictionary<string, string> files;
+    private readonly IReadOnlyDictionary<string, byte[]>? overrides;
+    private readonly string overridePrefix;
+    private readonly Action<string>? openedOverride;
 
-    public ExactContentManager(IServiceProvider services, string root) : base(services, Path.GetFullPath(root))
+    public ExactContentManager(IServiceProvider services, string root,
+        IReadOnlyDictionary<string, byte[]>? overrides = null, string overridePrefix = "", Action<string>? openedOverride = null)
+        : base(services, Path.GetFullPath(root))
     {
+        this.overrides = overrides;
+        this.overridePrefix = overridePrefix;
+        this.openedOverride = openedOverride;
         files = Directory.EnumerateFiles(RootDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(path => Path.GetRelativePath(RootDirectory, path).Replace('\\', '/'), StringComparer.Ordinal);
         if (files.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Count)
@@ -22,7 +30,14 @@ internal sealed class ExactContentManager : ContentManager
 
     public Stream OpenFile(string path)
     {
-        if (!files.TryGetValue(path.Replace('\\', '/'), out var file))
+        path = path.Replace('\\', '/');
+        var key = overridePrefix + path;
+        if (overrides?.TryGetValue(key, out var bytes) == true)
+        {
+            openedOverride?.Invoke(key);
+            return new MemoryStream(bytes, writable: false);
+        }
+        if (!files.TryGetValue(path, out var file))
             throw new FileNotFoundException($"No exact content path for '{path}'.");
         return File.OpenRead(file);
     }

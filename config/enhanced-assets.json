@@ -1,0 +1,661 @@
+{
+  "textures": [
+    {
+      "path": "Content/gfx/textures/char/backpack_d.xnb",
+      "pc": "data/gfx/textures/char/backpack_d.dds",
+      "xbox": "Data/gfx/textures/char/backpack_d.dds",
+      "autumnTale": false,
+      "phoneHash": "a659970939fe240afe28eaab71f759560029b5d29cb04fbad18a1b82a81e296b",
+      "ddsHash": "dc3588035cdbd157646a04b495e0e6a08712d1d07e6cd54f1a4941629afefd8d",
+      "outputHash": "7bc87e54a0ae53832ac8968f7d15d25067c9b8bdb9a5b989c3555b9fbefaeb6c",
+      "width": 128,
+      "height": 128,
+      "mipCount": 8
+    },
+    {
+      "path": "Content/gfx/textures/char/ilo_d.xnb",
+      "pc": "data/gfx/textures/char/ilo_d.dds",
+      "xbox": "Data/gfx/textures/char/ilo_d.dds",
+      "autumnTale": false,
+      "phoneHash": "0bb269356f720f08f3fce6c1887495d83b60a992b30f98d1eab62725a236fcc0",
+      "ddsHash": "d939257c39b9f6f6f2b377004496790e73e163f85f3d33c88673ffe14c7adae8",
+      "outputHash": "6128e181c1990a4d923f0e29b6c262e484b461650f42d33b5c444cfc2e0e030a",
+      "legacyOutputHash": "4d713cf2d13691898d0ce37f147b3a7e335febe498afa68dfc147ea4e6cb2549",
+      "phoneFaceRegion": { "left": 104, "top": 0, "right": 160, "bottom": 52 },
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/char/kid_d.xnb",
+      "pc": "data/gfx/textures/char/kid_d.dds",
+      "xbox": "Data/gfx/textures/char/kid_d.dds",
+      "autumnTale": false,
+      "phoneHash": "cd89ccb2c9ee843332944d260d7ab537e2d56d04cf6b211555e1c2533cd3bf72",
+      "ddsHash": "dcc78e5b3ef3c9e3cc063eac3c8291eb335411787df64c036f5b58cde033d9a8",
+      "outputHash": "5a122646666c2fc3041e3b48fd0a5eda6bdb69886e7ccdc3ed322f43c3a55360",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/char/milo_d.xnb",
+      "pc": "data/gfx/textures/char/milo_d.dds",
+      "xbox": "Data/gfx/textures/char/milo_d.dds",
+      "autumnTale": false,
+      "phoneHash": "cc9650d37fa549e77b875d41663f0d350b25798d35a997092a785418890f36d8",
+      "ddsHash": "43f9fb4d47082626aaa36ae6637d903c4a4e1d8620d1721052417262d2b4a488",
+      "outputHash": "fff4e07c8d8f0cd4b11cfa3f39e5fc5d31f9d7b4d6c991160442c7ca8fb5dd57",
+      "legacyOutputHash": "90a5874991923234c235d917195e5fc931b4f2b4535959c6cb81a7f5f94ffa2c",
+      "phoneFaceRegion": { "left": 104, "top": 0, "right": 160, "bottom": 52 },
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/char/muncher_d.xnb",
+      "pc": "data/gfx/textures/char/muncher_d.dds",
+      "xbox": "Data/gfx/textures/char/muncher_d.dds",
+      "autumnTale": false,
+      "phoneHash": "f0d7be1deb6914b74032d5598367cb0b15e3f7a5e5eaad6606e1026e5ea814b6",
+      "ddsHash": "a0e17834704741cb1e9226eb2ba833ca35e9be8eb480eaee505d387488bc1233",
+      "outputHash": "408ae2e25ef823d4e4ced0a5f51d55ce025b9e7b8683fb0a53ba9cfdca0748cf",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/cubes/bounce_d.xnb",
+      "pc": "data/gfx/textures/cubes/bounce_d.dds",
+      "xbox": "Data/gfx/textures/cubes/bounce_d.dds",
+      "autumnTale": false,
+      "phoneHash": "a3223f46846dd007cc824002dc9aef5b12708a92ecc5057eb733b744f3571e4f",
+      "ddsHash": "955fc37ce7acb3d91da075074a7beb2ebe672dfb94e88825bbca4a96dd607b44",
+      "outputHash": "3d92c649c82899410294aae00f3ad5840df24744794a4a572826d535249fcbf8",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/cubes/chain_d.xnb",
+      "pc": "data/gfx/textures/cubes/chain_d.dds",
+      "xbox": "Data/gfx/textures/cubes/chain_d.dds",
+      "autumnTale": false,
+      "phoneHash": "091fe91093816feb6345a7e9089a38cac57531767a2f2761e79581b3d6a629ed",
+      "ddsHash": "5807a5d3b91a9e4a97c87849c2392e0451dab78cc49db9e9c2f9eae00d9dbb90",
+      "outputHash": "4ece7937c2bc0e8d903ea30fe3da12bc5a5a5fd7190d6f4e31e7af912650d1b9",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/cubes/edible_d.xnb",
+      "pc": "data/gfx/textures/cubes/edible_d.dds",
+      "xbox": "Data/gfx/textures/cubes/edible_d.dds",
+      "autumnTale": false,
+      "phoneHash": "0ff0eb28870fa8f9897557198ba86bb040734fa94aad77b851d0201209f5f64a",
+      "ddsHash": "6d1c9388db34efef0870d54d72a457a33b0fde1b5b231e37e91ac434daf88f52",
+      "outputHash": "2e217bb7701d6381f2c2582613f813434f757acf08c4983c20bbf7ac3e64c497",
+      "width": 256,
+      "height": 256,
+      "mipCount": 9
+    },
+    {
+      "path": "Content/gfx/textures/cubes/hole_d.xnb",
+      "pc": "data/gfx/textures/cubes/hole_d.dds",
+      "xbox": "Data/gfx/textures/cubes/hole_d.dds",
+      "autumnTale": false,
+      "phoneHash": "24ebebd54ea5390fc91b4adf2c213512824b06efde001b73d1f6500b14c24cbb",
+      "ddsHash": "e89311852b95d3f00273bba0d5290153022e94d8141affe691e215ec9f12fc70",
+      "outputHash": "8e1d8a24cd9773718e720460cf15f1b9e85a8da0ae043c488a2ed73183b0a4d2",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/cubes/pcube_d.xnb",
+      "pc": "data/gfx/textures/cubes/pcube_d.dds",
+      "xbox": "Data/gfx/textures/cubes/pcube_d.dds",
+      "autumnTale": false,
+      "phoneHash": "c19cddb6ca5a5a238623b116dc133c9236ceef5a1305c4901264480e28310b99",
+      "ddsHash": "07b852d14ad588729f21477292a9c420388b7d120bc5402a25368572862422e5",
+      "outputHash": "e079c26229bcdd736e7e4cb465e9bb865a727f279a6a0bc9ef3bc0ba99d8ed5e",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/cubes/setting03_cube_d.xnb",
+      "pc": "data/gfx/textures/cubes/setting02_cube_d.dds",
+      "xbox": "Data/gfx/textures/cubes/setting02_cube_d.dds",
+      "autumnTale": false,
+      "phoneHash": "9f4fa8ee9c7c5c9fb4b7388f840da1989a2684def6c0b55cea87bdffba7c6a99",
+      "ddsHash": "f0b86367d80e20b090683663dfc23ca01f7caee1cc46a1256d7e2f0b2a7c5df3",
+      "outputHash": "1e721256cf197c4850341018cfbe15c53efd9d4adbd6776580f568cea2870855",
+      "width": 256,
+      "height": 256,
+      "mipCount": 9
+    },
+    {
+      "path": "Content/gfx/textures/cubes/setting04_cube_d.xnb",
+      "pc": "data/gfx/textures/cubes/setting03_cube_d.dds",
+      "xbox": "Data/gfx/textures/cubes/setting03_cube_d.dds",
+      "autumnTale": false,
+      "phoneHash": "8e163cddd7620669b91781eda9b407dc08605162b00792a22fcdb3e47dd4f92e",
+      "ddsHash": "f472fc7946e7f92785143deab7dc9481a9eb48c57aa54be604e8836b46209510",
+      "outputHash": "326891018ae11b83734557bb286d785ea070d23dd904e8504bbb0acac2583d11",
+      "width": 256,
+      "height": 256,
+      "mipCount": 9
+    },
+    {
+      "path": "Content/gfx/textures/cubes/setting05_cube_d.xnb",
+      "pc": "data/gfx/textures/cubes/setting05_cube_d.dds",
+      "xbox": "gfx/textures/cubes/setting05_cube_d.dds",
+      "autumnTale": true,
+      "phoneHash": "f6474acfc02a2b5995d1ad442841b640559a53bbb93d6132a22e2ea5617f91b1",
+      "ddsHash": "59a613ae749e4eb9e98057a51d395b6f6f3c9408314d3a3dfd690547796496a5",
+      "outputHash": "2e126cc5f68f2b6af961aede4847bd2baeba429a9e7b13ba9fe6777c75d998e0",
+      "width": 256,
+      "height": 256,
+      "mipCount": 9
+    },
+    {
+      "path": "Content/gfx/textures/cubes/teaser_d.xnb",
+      "pc": "data/gfx/textures/cubes/teaser_d.dds",
+      "xbox": "Data/gfx/textures/cubes/teaser_d.dds",
+      "autumnTale": false,
+      "phoneHash": "28b8c31efed6502833a9aeac02db7940834e4c61590360b4099803d9d2291289",
+      "ddsHash": "9e2ddca8fea1fa08ca2360c95f15b5b4df8d4f51d22d18613b39e420ebbeeafb",
+      "outputHash": "7555cc7183eccad9a67d23abbc98acba8ffd0efa156f05d316c7a7233a925d35",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/cutscenes/ilomilologo_d.xnb",
+      "pc": "data/gfx/textures/cutscenes/ilomilologo_d.dds",
+      "xbox": "Data/gfx/textures/cutscenes/ilomilologo_d.dds",
+      "autumnTale": false,
+      "phoneHash": "da5ab9f8b5d068a55c31663ff7396075545e65f93cc6ac82c2f463e1293b1548",
+      "ddsHash": "a8f540c9f314e5fcac2301daf87f5213045a63d8f2fb2fa0878f0572b873cd8c",
+      "outputHash": "24414e6180e7077d8269352d98f2eb6e2289d8769aab12a8bef70558e32fb825",
+      "width": 1024,
+      "height": 256,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/cutscenes/train_d.xnb",
+      "pc": "data/gfx/textures/cutscenes/train_d.dds",
+      "xbox": "Data/gfx/textures/cutscenes/train_d.dds",
+      "autumnTale": false,
+      "phoneHash": "d580fdf01e2908d955f5c4e722a535d93e98df463cc95a8bc88619a928acfd28",
+      "ddsHash": "06aa97a473fb41238b703fbde60c826d4f334d50de9fdcf4f21270dc51fd2e3c",
+      "outputHash": "8fcae32db5dd22feacc8cdea3ed66aac1bd096af6a1b004db6427b07a6f5e912",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/balloon_d.xnb",
+      "pc": "data/gfx/textures/props/balloon_d.dds",
+      "xbox": "Data/gfx/textures/props/balloon_d.dds",
+      "autumnTale": false,
+      "phoneHash": "b8fbf82bed9689b7967c1036da128f6d0dfb5bac7888b6f5786ecf74c7479b4a",
+      "ddsHash": "d835d9db19ee75f908cca547d441b2d1b04f2965a708e4ada67e318546ca1453",
+      "outputHash": "36655e9904366e609fea142fd947c474e48e1ed0d0e7a1dfd352ec8f01b209e1",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/cloud_d.xnb",
+      "pc": "data/gfx/textures/props/cloud_d.dds",
+      "xbox": "Data/gfx/textures/props/cloud_d.dds",
+      "autumnTale": false,
+      "phoneHash": "ba5d3ecede6c41c4c7072ab9812b63de38b63c6bb351001a578ca0b6cfdf0d7e",
+      "ddsHash": "34cc3dbcff99e2aeb8ed5aa7af83a7a5cb0360c35b7d4863b85f7a417e8ea8b2",
+      "outputHash": "0c65f1608906f12479dd85e2732bda543fd0d751970614f9d904384981ae1bfb",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/props/egg_d.xnb",
+      "pc": "data/gfx/textures/props/egg_d.dds",
+      "xbox": "Data/gfx/textures/props/egg_d.dds",
+      "autumnTale": false,
+      "phoneHash": "f91d16e2005d8c0ad5b81d8af16a236535939b292ebda49892692c30a2d00ee6",
+      "ddsHash": "b8246517223c46169caa4d72bc1f6aa7c7a4b834cc2ec2b1d74546675e85c883",
+      "outputHash": "54f029dad506308edc34e6b56c864d643584ebfb06cae403320ab12fd42d9792",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/props/flower_d.xnb",
+      "pc": "data/gfx/textures/props/flower_d.dds",
+      "xbox": "Data/gfx/textures/props/flower_d.dds",
+      "autumnTale": false,
+      "phoneHash": "0c2979e44bb3c44b44723de2c2610bd0451831329b3329938f47afaf9cc963da",
+      "ddsHash": "bceca758ac70dbca0dcdc2e911f120265912d02de9b6d13a57bd3d8b36eca578",
+      "outputHash": "b5edc79275f17917fdcf7bd509962d92ad85c3dfe912052770aecf8168f277d7",
+      "width": 256,
+      "height": 256,
+      "mipCount": 9
+    },
+    {
+      "path": "Content/gfx/textures/props/lamp_d.xnb",
+      "pc": "data/gfx/textures/props/lamp_d.dds",
+      "xbox": "Data/gfx/textures/props/lamp_d.dds",
+      "autumnTale": false,
+      "phoneHash": "27154111a51da1926df7461d10a64635de373a71f2e4dad99fc56d2473334a47",
+      "ddsHash": "fb22e01a92731e704841c0d89d2a5ac328e3853b7844a0b69a911578dae72b3b",
+      "outputHash": "c8c0778714f379eaf3f29a8b7d766caee97c9d308053038bc50ec9b47b585a84",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/props/paperhouse01_01_d.xnb",
+      "pc": "data/gfx/textures/props/paperhouse01_d.dds",
+      "xbox": "Data/gfx/textures/props/paperhouse01_d.dds",
+      "autumnTale": false,
+      "phoneHash": "c6fda28ad091231e3c5dfc3db901433f65b1d72bb1a36d3b59827ad6095cb770",
+      "ddsHash": "2a739032c10575ee3ae3c9827abe04f9c1325cd377af9832e27e4db1bfbf9a58",
+      "outputHash": "10de711a5e992911d59b6f89438794d876df22017374ca770eb8dccb730d2e69",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/paperhouse01_02_d.xnb",
+      "pc": "data/gfx/textures/props/paperhouse01_d.dds",
+      "xbox": "Data/gfx/textures/props/paperhouse01_d.dds",
+      "autumnTale": false,
+      "phoneHash": "7d0df74311884b62399d12d581a42cabc7f70357eb4f391c9c2f1689b7882588",
+      "ddsHash": "2a739032c10575ee3ae3c9827abe04f9c1325cd377af9832e27e4db1bfbf9a58",
+      "outputHash": "10de711a5e992911d59b6f89438794d876df22017374ca770eb8dccb730d2e69",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/paperhouse02_01_d.xnb",
+      "pc": "data/gfx/textures/props/paperhouse02_d.dds",
+      "xbox": "Data/gfx/textures/props/paperhouse02_d.dds",
+      "autumnTale": false,
+      "phoneHash": "d7949c89b76313eb00e590c98a1de8f4c7d9d77e901ff4672ce32030c5199da7",
+      "ddsHash": "3a704478ec7ed170a9efe4344302de515588be7899f171e3210d05d2cdbf7e5f",
+      "outputHash": "1ea4018e6c5b07e2f6f7caa16e3e8d77c729bac1da325d5bf8737e5d8bb33902",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/paperhouse02_02_d.xnb",
+      "pc": "data/gfx/textures/props/paperhouse02_d.dds",
+      "xbox": "Data/gfx/textures/props/paperhouse02_d.dds",
+      "autumnTale": false,
+      "phoneHash": "7e3ba73ad80c30fc3b6773833909a5df05c8877e73eccdde9a64d741b841f91a",
+      "ddsHash": "3a704478ec7ed170a9efe4344302de515588be7899f171e3210d05d2cdbf7e5f",
+      "outputHash": "1ea4018e6c5b07e2f6f7caa16e3e8d77c729bac1da325d5bf8737e5d8bb33902",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/pickup_d.xnb",
+      "pc": "data/gfx/textures/props/pickup_d.dds",
+      "xbox": "Data/gfx/textures/props/pickup_d.dds",
+      "autumnTale": false,
+      "phoneHash": "860d07db5b351bfa464937e94e0c85c287ce148b9652e23eac2fd120ac8f569d",
+      "ddsHash": "bc7ef5dd34121325c5df10b571c807e02a2b3ef67e463cffc02b829ce6f360dc",
+      "outputHash": "b17ff5594d3038e8cef0a6f39bc7efbdc13680f47de52eb66d42fb0e22345838",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/props/psticker_d.xnb",
+      "pc": "data/gfx/textures/props/psticker_d.dds",
+      "xbox": "Data/gfx/textures/props/psticker_d.dds",
+      "autumnTale": false,
+      "phoneHash": "04730816f3c7c8bee7fc89a781153f56b282e22438df17a0c4938714e2d1e76a",
+      "ddsHash": "09fc0ece6bdc56b9a85fad3de2ca22a20625936d25d1bb1c3740320b4559118b",
+      "outputHash": "087cb95613a653e84bf1da6a35e837f997d44b42698ac73bb3c5bfa435995471",
+      "width": 256,
+      "height": 256,
+      "mipCount": 9
+    },
+    {
+      "path": "Content/gfx/textures/props/tower_d.xnb",
+      "pc": "data/gfx/textures/props/tower_d.dds",
+      "xbox": "Data/gfx/textures/props/tower_d.dds",
+      "autumnTale": false,
+      "phoneHash": "4d2615f86edb30365d7ea9194b28f358a5405af5a226c83c9e459cfc30455143",
+      "ddsHash": "54f1a03fce4ea82d003a9087e2ba4d58d6163e5411b0862dee7dcdfc9c363cf8",
+      "outputHash": "bc704f2c34e288801e47be6fa7e97cf59542361bd139fbc92fdde1c4f518ee79",
+      "width": 1024,
+      "height": 1024,
+      "mipCount": 11
+    },
+    {
+      "path": "Content/gfx/textures/props/tree_d.xnb",
+      "pc": "data/gfx/textures/props/tree_d.dds",
+      "xbox": "Data/gfx/textures/props/tree_d.dds",
+      "autumnTale": false,
+      "phoneHash": "b38714f8372488e4d6ba39547524d7e503c4e57de3f2b3e08f84393c4d34faee",
+      "ddsHash": "e68504b71359972b6d30f30eaca5b475e8881b29aac77907c32267ea01a4fd75",
+      "outputHash": "8a91f9de2dce6206ceb20ff338b621398374374517e6e0db6334af33c8f74ac5",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/props/windmilltoy_d.xnb",
+      "pc": "data/gfx/textures/props/windmilltoy_d.dds",
+      "xbox": "Data/gfx/textures/props/windmilltoy_d.dds",
+      "autumnTale": false,
+      "phoneHash": "e56a0c8c414664ad52c639df80987fc02a337558b2b8d7d2191d1aef95295281",
+      "ddsHash": "77269b77f0efe5f3e76a4fce76dde19e3a08a28da657274914cd7476e6f2446c",
+      "outputHash": "c546c0306fd410c2ceeef31cc7db2d0c87ab29903ccd4e3a4b0254bd19022845",
+      "width": 512,
+      "height": 512,
+      "mipCount": 10
+    },
+    {
+      "path": "Content/gfx/textures/skybox/skybox01.xnb",
+      "pc": "data/gfx/textures/skybox/skybox01.dds",
+      "xbox": "Data/gfx/textures/skybox/skybox01.dds",
+      "autumnTale": false,
+      "phoneHash": "e59c6d5043cfa70629296f9e0fa9838958c3e2f41986bf907da3a3d32046eaf5",
+      "ddsHash": "1fa12ef0adfc7d6c2fd4b824da0219717c6c3c715042b447b0a19346296b2287",
+      "outputHash": "9eaeb16d351f9f5fa76eed6d248081032fe7e8a4674e2bd56ff8f301e345eef0",
+      "width": 2048,
+      "height": 1024,
+      "mipCount": 12,
+      "faceTiles": [
+        19,
+        32,
+        0,
+        40,
+        8,
+        29
+      ]
+    },
+    {
+      "path": "Content/gfx/textures/skybox/skybox02.xnb",
+      "pc": "data/gfx/textures/skybox/skybox04.dds",
+      "xbox": "Data/gfx/textures/skybox/skybox04.dds",
+      "autumnTale": false,
+      "phoneHash": "fcdb303bdbfb60855e8908167ee419514ad5d1444ad6e78dd4462d907a7e2c2e",
+      "ddsHash": "0ee3ce408bceb1ee0bd6aafee98a38716a8036cc483572d9fac7adb9ef62832b",
+      "outputHash": "678bb8dfe597ad623226f681b1468943e41ce5a54c96b3e3a0357842b2974cbf",
+      "width": 2048,
+      "height": 1024,
+      "mipCount": 12,
+      "faceTiles": [
+        19,
+        32,
+        0,
+        40,
+        8,
+        29
+      ]
+    },
+    {
+      "path": "Content/gfx/textures/skybox/skybox03.xnb",
+      "pc": "data/gfx/textures/skybox/skybox02.dds",
+      "xbox": "Data/gfx/textures/skybox/skybox02.dds",
+      "autumnTale": false,
+      "phoneHash": "47d0dd5351556609c28a74eaa6177bc3cac2d6b3594315af84a4468692ac47b7",
+      "ddsHash": "3265dc212cd86e5b335c0d1f9bebbc73e18d1d69856935b81bbcd8bc693e14aa",
+      "outputHash": "344563718da76a120e2b896022173588cf9d142f7a3f359208f565944ced93cd",
+      "width": 2048,
+      "height": 1024,
+      "mipCount": 12,
+      "faceTiles": [
+        19,
+        32,
+        0,
+        40,
+        8,
+        29
+      ]
+    },
+    {
+      "path": "Content/gfx/textures/skybox/skybox04.xnb",
+      "pc": "data/gfx/textures/skybox/skybox03.dds",
+      "xbox": "Data/gfx/textures/skybox/skybox03.dds",
+      "autumnTale": false,
+      "phoneHash": "6ecee02ef0feb2dc87c33d4b95b08b4c111d163790f3006d64bb5c00b63f762a",
+      "ddsHash": "2465363497051c1440b5dc693d640ac274e66f1d6a26534bc4d2f0fcd3497a5d",
+      "outputHash": "bb6bda02c91d70f65419ed9724cfa0ea02a080e50356a6e725e13e3316aa2690",
+      "width": 2048,
+      "height": 1024,
+      "mipCount": 12,
+      "faceTiles": [
+        16,
+        8,
+        32,
+        40,
+        0,
+        28
+      ]
+    },
+    {
+      "path": "Content/gfx/textures/skybox/skybox05.xnb",
+      "pc": "data/gfx/textures/skybox/skybox05.dds",
+      "xbox": "gfx/textures/skybox/skybox05.dds",
+      "autumnTale": true,
+      "phoneHash": "8dcfd5f73fc690cb017731309f45c986af47ae30394d7b0dde80c7e8a7b80d21",
+      "ddsHash": "d6ee38a0b6551d01997d3688ff83ed9fc518614791e8520b9a42f60b38831f72",
+      "outputHash": "92c47ebfffd04b07f329524ca2a9a1d56609b488f78d509260bb6fc11f9311b5",
+      "width": 2048,
+      "height": 1024,
+      "mipCount": 12,
+      "faceTiles": [
+        16,
+        8,
+        32,
+        0,
+        40,
+        28
+      ]
+    },
+    {
+      "path": "Content/ui/achievement_04.xnb",
+      "pc": "data/ui/gfx/achievement_04.dds",
+      "phoneHash": "f91d344213d8723917fe9c921141b7c9d74a892ae5f9dc0a2aa7aecd72e298e3",
+      "ddsHash": "85ad9a259c3a826aa46513c0291d090288fb86bdbd6361de8520154c565960fb",
+      "outputHash": "a27a0d0a0ae67b8deb0969c6a307d6a5a8531583da03f5cfab90526d6ddb41fb",
+      "width": 128,
+      "height": 128,
+      "mipCount": 1,
+      "premultiplyBc3": true
+    },
+    {
+      "path": "Content/ui/achievement_05.xnb",
+      "pc": "data/ui/gfx/achievement_08.dds",
+      "phoneHash": "9d0215e5939212f45640f5998499886496bedb65526e7c8d9196c4c01513a578",
+      "ddsHash": "cb141c01b172d14cef16883a7804cca05c8d032fa6dfb27825c8abe8e0cb8282",
+      "outputHash": "8aa49033958ab04ae5342e683b96b3631b7b1dca5efb1e31e2859ae8b223c1fe",
+      "width": 128,
+      "height": 128,
+      "mipCount": 1,
+      "premultiplyBc3": true
+    },
+    {
+      "path": "Content/ui/achievement_07.xnb",
+      "pc": "data/ui/gfx/achievement_19.dds",
+      "phoneHash": "b8145bab5d0c1b533f8cc6c7fca47ca9ef427e335fa92a356c6bf81b36b7260b",
+      "ddsHash": "0932a4da0463193edcbcedccf6b896f7f6a655b6d621915cc8afe5640c44dce0",
+      "outputHash": "36b3e86f0c19b8ebd0f34e7f1ec2aae594469c4f876c434775a3caddbb272299",
+      "width": 128,
+      "height": 128,
+      "mipCount": 1,
+      "premultiplyBc3": true
+    },
+    {
+      "path": "Content/ui/achievement_11.xnb",
+      "pc": "data/ui/gfx/achievement_06.dds",
+      "phoneHash": "8e58818df612a799e1306924e04641b67f5d2e39837ce2f6306cb69e4890c0a3",
+      "ddsHash": "e11310d40cb508e0e4b5f0090722eac4089b44e558707eab92bd4e32c7f37223",
+      "outputHash": "1f8e12a412b0ea67d4d23fd670a1ef034030277d73bac4ee40b1b34bcd7d973d",
+      "width": 128,
+      "height": 128,
+      "mipCount": 1,
+      "premultiplyBc3": true
+    },
+    {
+      "path": "Content/ui/achievement_12.xnb",
+      "pc": "data/ui/gfx/achievement_09.dds",
+      "phoneHash": "414594c2aa71c777365d30c1552926a559b918e4d98146bc52491056886305bb",
+      "ddsHash": "a6385e8082bc52a1481579dcaef6168c1d7275849986b4bd0a81fa933db13be8",
+      "outputHash": "2b96378a782f87f060645920681ec13153b4f4dfaa7a27ff760e3b122535eaca",
+      "width": 128,
+      "height": 128,
+      "mipCount": 1,
+      "premultiplyBc3": true
+    },
+    {
+      "path": "Content/ui/achievement_15.xnb",
+      "pc": "data/ui/gfx/achievement_03.dds",
+      "phoneHash": "a077c97d43f3eba5d0d8b64fdc5beba142502531ce22ab8cbd25fc042ccb4ed8",
+      "ddsHash": "851fa23147b6f21ea8374c9116ea4d0a3936bb79f5085fbcc561bd91f59d1463",
+      "outputHash": "fa8f260ef5b1626f745901420c279a589e08876c793ebf25b53d2fed63d2c4cd",
+      "width": 128,
+      "height": 128,
+      "mipCount": 1,
+      "premultiplyBc3": true
+    }
+  ],
+  "music": [
+    {
+      "name": "main_menu",
+      "pc": "data/sound/music/ilomilo_theme23-06.wav",
+      "wavHash": "7052ae880fc4b156a0f253a2048849305f4cce8f3151e920fae100c46c0d9da8",
+      "duration": 68537,
+      "xboxBank": "Data/sound/Xbox/music.xwb",
+      "xboxIndex": 0
+    },
+    {
+      "name": "peculiar_park2_ingame",
+      "pc": "data/sound/music_park/ilomilo_theme11-10.wav",
+      "wavHash": "29f7bb30e709cfecc96e360bc9f5c9ba1709401d12c37accfc9f8a122f465950",
+      "duration": 95980,
+      "xboxBank": "Data/sound/Xbox/music.xwb",
+      "xboxIndex": 10
+    },
+    {
+      "name": "result_screen",
+      "pc": "data/sound/music/results-01.wav",
+      "wavHash": "ea7473324a310cf3b0cd612e22c5416c0fbecae6ecc7826a99ad58749bea796b",
+      "duration": 12000,
+      "xboxBank": "Data/sound/Xbox/music.xwb",
+      "xboxIndex": 3
+    },
+    {
+      "name": "tea_tide3_ingame",
+      "pc": "data/sound/music_water/ilomilo_theme12-06.wav",
+      "wavHash": "7e9833323da157f5db39a960bfc1692540f25ee6034f49db8f3b81818525853d",
+      "duration": 139637,
+      "xboxBank": "Data/sound/Xbox/music.xwb",
+      "xboxIndex": 9
+    },
+    {
+      "name": "world2_theme",
+      "pc": "data/sound/music_paper/ilomilo_theme30-10.wav",
+      "wavHash": "0f27f0dc0efcc265442dfcf60f47d4b6e56ff34a29591d1e1211159428dbb645",
+      "duration": 115199,
+      "xboxBank": "Data/sound/Xbox/music.xwb",
+      "xboxIndex": 19
+    },
+    {
+      "name": "world3_theme",
+      "pc": "data/sound/music_noir/ilomilo_theme02-26.wav",
+      "wavHash": "3e2a0f8f77f01222c0fdfcedf2961d62c462cffe1d16c91cb2935af7353ce8cb",
+      "duration": 129730,
+      "xboxBank": "Data/sound/Xbox/music.xwb",
+      "xboxIndex": 14
+    },
+    {
+      "name": "autumn_attic3_ingame",
+      "xboxBank": "Data/sound/Xbox/dlc1.xwb",
+      "xboxIndex": 1,
+      "autumnTale": true
+    }
+  ],
+  "effects": [
+    {
+      "name": "chain_cube_out",
+      "pc": "data/sound/cubes/chain_fold_out01.wav",
+      "wavHash": "822fe7304832fa1fa6cba444c7373d67b4422b302035b6b3a1886e5a41d32741",
+      "xboxBank": "Data/sound/Xbox/cubes.xwb",
+      "xboxIndex": 10,
+      "phoneHash": "f46f02cbdd6ff55cbfc423381691ae86b2717d9907629e2dc316d32c41289db0"
+    },
+    {
+      "name": "char_pickup_cube",
+      "pc": "data/sound/ilomilo/pick_up_cube03.wav",
+      "wavHash": "4adf6dfff65ab624aed2426682032ee9925acee1dba440d4757025c7cbe4b801",
+      "xboxBank": "Data/sound/Xbox/ilomilo.xwb",
+      "xboxIndex": 24,
+      "phoneHash": "f7473f2687c41f885c5ceec63501c91191c03031941337ad1ec2184ae5786163",
+      "xboxLeadMilliseconds": 13
+    },
+    {
+      "name": "char_putdown_cube",
+      "pc": "data/sound/ilomilo/put_down_cube02.wav",
+      "wavHash": "063f9f3418f7ab804ecfb035553a243f244083e32e6a580e60b7c31137f41d08",
+      "xboxBank": "Data/sound/Xbox/ilomilo.xwb",
+      "xboxIndex": 22,
+      "phoneHash": "cfdf8c537d2128072be21b50bcb511cac25a8dfeea1ba930a62c18a8a5dadcd0",
+      "xboxLeadMilliseconds": 17
+    },
+    {
+      "name": "char_putdown_fail",
+      "pc": "data/sound/ilomilo/cannot_place_cube01.wav",
+      "wavHash": "b7932a43ae63e6b8031deeb73fc57838a51974da7d7d06d817d103ebd1bbea36",
+      "xboxBank": "Data/sound/Xbox/ilomilo.xwb",
+      "xboxIndex": 26,
+      "phoneHash": "07443ea51bf7504a02daeed8e1e58666ed05303e41c814ae9317f023a4761bf8",
+      "xboxLeadMilliseconds": 13
+    },
+    {
+      "name": "char_switch",
+      "pc": "data/sound/ilomilo/im_switch01.wav",
+      "wavHash": "e009910ef2de694290738693f51989acf80cd52ae2c4859308f8132f8fc22bb8",
+      "xboxBank": "Data/sound/Xbox/ilomilo.xwb",
+      "xboxIndex": 28,
+      "phoneHash": "f1216d1046648e540b99d2c8ef0e3b8606b30b25a5b66a93ad86c420fe3d7f5e",
+      "xboxLeadMilliseconds": 13
+    },
+    {
+      "name": "cube_plunger_start",
+      "pc": "data/sound/cubes/plunger_out04.wav",
+      "wavHash": "b0901f306a61c140737f0bc6789aa56258101571c8c3af9b884711264f415d21",
+      "xboxBank": "Data/sound/Xbox/cubes.xwb",
+      "xboxIndex": 20,
+      "phoneHash": "1e46cfc0c9e27141acb03801648aae588cc2def438d093bc01dc0e50f613db23",
+      "xboxLeadMilliseconds": 13
+    },
+    {
+      "name": "walk_world1_1",
+      "pc": "data/sound/ilomilo/grass01.wav",
+      "wavHash": "5685123bbd6cc9ca0a3a7c840f399421f5114aeee493be1d3ec95d1db3bfcc0b",
+      "xboxBank": "Data/sound/Xbox/ilomilo.xwb",
+      "xboxIndex": 3,
+      "phoneHash": "737c510e9428c892a01f686ef850a7de223d4c7bef4c4319f18738596e89cab6"
+    },
+    {
+      "name": "walk_world1_2",
+      "pc": "data/sound/ilomilo/grass02.wav",
+      "wavHash": "5d1de4e6fff9d6a4eab8e5c0b0fbf69e762473526941bee5b54bdeee4febd140",
+      "xboxBank": "Data/sound/Xbox/ilomilo.xwb",
+      "xboxIndex": 4,
+      "phoneHash": "982ffaed97ec35858bfba067cecab83ca5426473450823e653cf0a1c415b1ff8"
+    }
+  ]
+}

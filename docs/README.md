@@ -1,7 +1,7 @@
 # Documentation
 
-- [Implementation plan](plans/in-progress/2026-11-19-monogame-mobile-port.md): architecture, folder ownership, ordered work, and acceptance gates.
-- [Plan index](plans/README.md): work status and plan lifecycle.
+- Platform milestones, acceptance gates, and work status. [iOS, Android, and Meta Quest 3 plans](plans/README.md)
+- Supported input, folder ownership, and preparation and runtime boundaries. [Shared port architecture](foundation/architecture.md)
 - [Implementation log](records/implementation-log.md): completed work and validation results.
 - [Inspection guide](foundation/inspection.md): supported input, read-only tools, private report schemas and validation.
 - [Smoke hosts](foundation/smoke-hosts.md): pinned toolchains, build commands and on-device smoke checks.

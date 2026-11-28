@@ -6,7 +6,7 @@ Created the MonoGame mobile implementation plan, documentation indexes, folder o
 
 Inspected the local XAP read-only and recorded its package and assembly fingerprints in the plan. The original package remains at its existing root path. No game code was extracted or changed, and no executable projects or build commands were added.
 
-At the time of this scaffold, implementation and device validation had not started. Stage 0 was the next task in the [implementation plan](../plans/in-progress/2026-11-19-monogame-mobile-port.md).
+At the time of this scaffold, implementation and device validation had not started. Stage 0 was the next task and now lives in the iOS plan. [Stage 0](../plans/in-progress/2026-11-19-ios-port.md#stage-0-establish-evidence-and-supported-input)
 
 ## 2026-11-21 Stage 0 — supported input and evidence
 

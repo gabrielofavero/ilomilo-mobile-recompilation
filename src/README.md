@@ -1,6 +1,6 @@
 # Authored runtime projects
 
-The implementation plan defines `Port.Analysis`, `Port.Prepare`, `Port.Content`, `Port.Host`, `Port.Bridge`, `Port.Hooks`, `Port.Smoke`, `Port.Launcher`, `Port.AndroidGame`, and `Port.IosGame`.
+The shared architecture defines `Port.Analysis`, `Port.Prepare`, `Port.Content`, `Port.Host`, `Port.Bridge`, `Port.Hooks`, `Port.Smoke`, `Port.Launcher`, `Port.AndroidGame`, and `Port.IosGame`. [Shared port architecture](../docs/foundation/architecture.md)
 
 `Port.Smoke` runs the DesktopGL probe. `Port.AndroidGame` builds the shared authored smoke scene. `Port.IosGame` uses `Port.Host` to run the prepared original entry point, an approach shared by the DesktopGL game runner. [Smoke hosts](../docs/foundation/smoke-hosts.md), [original game host](../docs/runtime/ios-game.md)
 
@@ -12,4 +12,4 @@ The shared `Port.Content` source supplies exact content lookup and original read
 
 Projects that expose MonoGame types must compile against the destination platform's framework package. Framework-independent preparation and analysis stay separate from platform hosts. Original game source is not a project input.
 
-The plan also reserves `Port.Presentation`, `Port.OpenXR`, and `Port.QuestGame` for the early VR architecture probe or future Quest implementation. Keep simulation, per-view rendering, input translation and presentation ownership distinct. MonoGame is provisional pending the KNI/OpenXR comparison; any alternate framework host needs its own compatible bridges, prepared payload and ABI validation.
+The Quest 3 plan reserves `Port.Presentation`, `Port.OpenXR`, and `Port.QuestGame` for the standalone headset host. Keep simulation, per-eye rendering, input translation, and presentation ownership distinct. The headset probe compares KNI against a MonoGame/OpenXR adapter. Each candidate needs compatible bridges, a prepared payload, and ABI validation. [Meta Quest 3 port plan](../docs/plans/to-do/2026-11-28-meta-quest-3.md)

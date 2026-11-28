@@ -1,3 +1,7 @@
+#if IOS
+using System.Reflection;
+using OpenGLES;
+#endif
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input.Touch;
@@ -22,8 +26,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private SpriteBatch? presenter;
     private Viewport viewport;
     private Rectangle safeArea;
-    private Vector2 presentationOrigin;
-    private float presentationScale;
+    private Vector2 renderScale = Vector2.One;
     private Rectangle scissor;
     private RenderTargetBinding[]? previousTargets;
     private bool captured;
@@ -74,13 +77,14 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             canvas = scaleToDisplay ? GameCanvas.Fit(display.Width, display.Height, safe) : new(display.Width, display.Height);
             safeArea = safe;
             if (scaleToDisplay)
-                log($"Viewport {display.Width}x{display.Height}, safe area {safe}, game surface {canvas.Width}x{canvas.Height}.");
+                log($"Viewport {display.Width}x{display.Height}, safe area {safe}, game surface {display.Width}x{display.Height}.");
         }
         viewport = display;
         scissor = device.ScissorRectangle;
         previousTargets = device.GetRenderTargets();
-        var width = canvas.Width;
-        var height = canvas.Height;
+        var width = display.Width;
+        var height = display.Height;
+        renderScale = new Vector2(width / (float)canvas.Width, height / (float)canvas.Height);
         if (refreshSurface || target is null || target.GraphicsDevice != device ||
             target.Width != width || target.Height != height)
         {
@@ -90,16 +94,33 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
                 presenter?.Dispose();
                 presenter = null;
             }
+            // The hidden-character pass tests the stencil written by visible character geometry.
+#if IOS
+            EnablePackedDepthStencil(device);
+#endif
             target = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color,
-                device.PresentationParameters.DepthStencilFormat, 0, RenderTargetUsage.PreserveContents);
+                DepthFormat.Depth24Stencil8, 0, RenderTargetUsage.PreserveContents);
             refreshSurface = false;
         }
         presenter ??= new SpriteBatch(device);
-        presentationScale = canvas.PresentationScale(viewport.Width, viewport.Height);
-        presentationOrigin = new Vector2((viewport.Width - width * presentationScale) / 2,
-            (viewport.Height - height * presentationScale) / 2);
         device.SetRenderTarget(target);
+        device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Transparent, 1f, 0);
     }
+
+#if IOS
+    private static void EnablePackedDepthStencil(GraphicsDevice device)
+    {
+#pragma warning disable CA1422 // MonoGame's iOS backend uses OpenGL ES.
+        if (EAGLContext.CurrentContext?.API != EAGLRenderingAPI.OpenGLES3)
+            return;
+#pragma warning restore CA1422
+
+        // MonoGame 3.8.6.1 checks the ES 2 extension even on ES 3, where packed depth/stencil is core.
+        const BindingFlags instanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var capabilities = typeof(GraphicsDevice).GetProperty("GraphicsCapabilities", instanceMembers)!.GetValue(device)!;
+        capabilities.GetType().GetProperty("SupportsPackedDepthStencil", instanceMembers)!.SetValue(capabilities, true);
+    }
+#endif
 
     public RenderTarget2D? Target() => previousTargets is null ? null : target;
 
@@ -115,32 +136,39 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 
     public Vector2 SplashPadding() => drawingStartup && previousTargets is not null ? canvas.UiOrigin : Vector2.Zero;
 
-    // A clipped UI pass supplies its own local sprite coordinates.
-    public Matrix? SpriteTransform(Viewport current) =>
-        previousTargets is not null && current.X == 0 && current.Y == 0 &&
-        current.Width == canvas.Width && current.Height == canvas.Height
-            ? Matrix.CreateTranslation(canvas.UiOrigin.X, canvas.UiOrigin.Y, 0)
-            : null;
+    public Matrix? SpriteTransform(Viewport current)
+    {
+        if (previousTargets is null || target is null)
+            return null;
+        var fullTarget = current.X == 0 && current.Y == 0 &&
+            current.Width == target.Width && current.Height == target.Height;
+        var scale = Matrix.CreateScale(renderScale.X, renderScale.Y, 1);
+        // A clipped UI pass supplies its own local sprite coordinates.
+        return fullTarget ? Matrix.CreateTranslation(canvas.UiOrigin.X, canvas.UiOrigin.Y, 0) * scale
+            : scale;
+    }
 
     public Viewport OffsetUiViewport(Viewport current)
     {
         if (previousTargets is not null)
         {
-            current.X += (int)MathF.Round(canvas.UiOrigin.X);
-            current.Y += (int)MathF.Round(canvas.UiOrigin.Y);
+            current.X = (int)MathF.Round((current.X + canvas.UiOrigin.X) * renderScale.X);
+            current.Y = (int)MathF.Round((current.Y + canvas.UiOrigin.Y) * renderScale.Y);
+            current.Width = (int)MathF.Round(current.Width * renderScale.X);
+            current.Height = (int)MathF.Round(current.Height * renderScale.Y);
         }
         return current;
     }
 
     public TouchCollection MapTouches(TouchCollection touches)
     {
-        if (presentationScale <= 0 || TouchPanel.DisplayWidth <= 0 || TouchPanel.DisplayHeight <= 0)
+        if (viewport.Width <= 0 || viewport.Height <= 0 || TouchPanel.DisplayWidth <= 0 || TouchPanel.DisplayHeight <= 0)
             return new TouchCollection([]);
 
         var displayRatio = new Vector2(viewport.Width / (float)TouchPanel.DisplayWidth,
             viewport.Height / (float)TouchPanel.DisplayHeight);
         return touchInput.Map(touches, screen?.Invoke(), position => position * displayRatio, safeArea,
-            position => (position - presentationOrigin) / presentationScale - canvas.UiOrigin);
+            position => position / renderScale - canvas.UiOrigin);
     }
 
     public void CancelTouches()
@@ -167,8 +195,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             device.SetRenderTargets(previousTargets);
             device.Viewport = viewport;
             presenter!.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.LinearClamp);
-            presenter.Draw(target!, presentationOrigin, null, Color.White, 0, Vector2.Zero,
-                presentationScale, SpriteEffects.None, 0);
+            presenter.Draw(target!, Vector2.Zero, Color.White);
             presenter.End();
             if (Probing && seenEffects.Count != 0)
             {

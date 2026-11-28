@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Port.Analysis/Port.Analysis.csproj" />
+    <EmbeddedResource Include="../../config/enhanced-assets.json" LogicalName="Port.Prepare.EnhancedAssets.json" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Port.Bridge;
 using Port.Host;
+using Port.Prepare;
 using UIKit;
 
 namespace Port.IosGame;
@@ -36,16 +37,26 @@ public sealed class AppDelegate : UIApplicationDelegate
 
     private void BeginPreparation(string documents, string support, string bundle, string logPath)
     {
-        ShowStatus("Preparing ilomilo…");
+        startupStatus?.Show(null, null);
         _ = PrepareAndStart(documents, support, bundle, logPath);
     }
 
     private async Task PrepareAndStart(string documents, string support, string bundle, string logPath)
     {
         StagedGame prepared;
+        EnhancedTextures textures;
         try
         {
-            prepared = await Task.Run(() => StagedGame.Open(documents, support, bundle)).ConfigureAwait(false);
+            (prepared, textures) = await Task.Run(() =>
+            {
+                var game = StagedGame.Open(documents, support, bundle,
+                    () => BeginInvokeOnMainThread(() => ShowStatus("Preparing ilomilo…")));
+                var upgrades = EnhancedTextures.Inspect(documents, support, game.Payload, XapContent.ConvertDonorMusic,
+                    XapContent.ConvertDonorEffect);
+                if (game.FirstImport)
+                    upgrades.ImportPending();
+                return (game, upgrades);
+            }).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -54,17 +65,72 @@ public sealed class AppDelegate : UIApplicationDelegate
             return;
         }
 
-        BeginInvokeOnMainThread(() =>
+        BeginInvokeOnMainThread(() => WhenActive(() =>
         {
-            WhenActive(() =>
+            startupStatus?.Show(null, null);
+
+            void Continue()
             {
-                void Continue() => WhenActive(() => StartGame(prepared, documents, support, logPath));
-                if (prepared.Xap is { } xap && Window?.RootViewController is { } controller)
-                    PromptToDeleteXap(controller, xap, logPath, Continue);
+                void Start() => WhenActive(() => StartGame(prepared, textures, documents, support, logPath));
+                if (prepared.Xap is { } xap)
+                    PromptToDeleteXap(GetStartupStatus(), xap, logPath, Start);
                 else
-                    Continue();
-            });
-        });
+                    Start();
+            }
+
+            if (!prepared.FirstImport && textures.PendingCount > 0)
+                PromptToImportTextures(GetStartupStatus(), textures, Continue);
+            else
+                Continue();
+        }));
+    }
+
+    private void PromptToImportTextures(UIViewController controller, EnhancedTextures textures, Action continueStartup)
+    {
+        var count = new List<string>();
+        if (textures.PendingTextureCount > 0)
+            count.Add(textures.PendingTextureCount == 1 ? "1 texture" : $"{textures.PendingTextureCount} textures");
+        if (textures.PendingSongCount > 0)
+            count.Add($"{textures.PendingSongCount} songs");
+        if (textures.PendingEffectCount > 0)
+            count.Add(textures.PendingEffectCount == 1 ? "1 sound effect" : $"{textures.PendingEffectCount} sound effects");
+        var title = textures.PendingSongCount + textures.PendingEffectCount > 0 ? "Import enhanced content?" : "Import enhanced textures?";
+        var alert = UIAlertController.Create(title,
+            $"{textures.PendingSources} can upgrade {string.Join(", ", count)} before the game starts.",
+            UIAlertControllerStyle.Alert);
+        void DismissThen(Action action)
+        {
+            if (controller.PresentedViewController is null)
+                WhenActive(action);
+            else
+                controller.DismissViewController(true, () => WhenActive(action));
+        }
+
+        alert.AddAction(UIAlertAction.Create("Not Now", UIAlertActionStyle.Cancel, _ => DismissThen(continueStartup)));
+        alert.AddAction(UIAlertAction.Create("Import", UIAlertActionStyle.Default,
+            action => DismissThen(() => _ = ImportTextures(controller, textures, continueStartup))));
+        controller.PresentViewController(alert, true, null);
+    }
+
+    private async Task ImportTextures(UIViewController controller, EnhancedTextures textures, Action continueStartup)
+    {
+        ShowStatus("Importing enhanced content…");
+        var imported = await Task.Run(textures.ImportPending).ConfigureAwait(false);
+        BeginInvokeOnMainThread(() => WhenActive(() =>
+        {
+            startupStatus?.Show(null, null);
+            if (imported)
+            {
+                continueStartup();
+                return;
+            }
+
+            var alert = UIAlertController.Create("Couldn’t finish the enhanced import",
+                "ilomilo can start with the content already installed.", UIAlertControllerStyle.Alert);
+            alert.AddAction(UIAlertAction.Create("Continue", UIAlertActionStyle.Default,
+                _ => BeginInvokeOnMainThread(continueStartup)));
+            controller.PresentViewController(alert, true, null);
+        }));
     }
 
     private void WhenActive(Action action)
@@ -106,7 +172,7 @@ public sealed class AppDelegate : UIApplicationDelegate
         controller.PresentViewController(alert, true, null);
     }
 
-    private void StartGame(StagedGame prepared, string documents, string support, string logPath)
+    private void StartGame(StagedGame prepared, EnhancedTextures textures, string documents, string support, string logPath)
     {
         try
         {
@@ -120,11 +186,32 @@ public sealed class AppDelegate : UIApplicationDelegate
                 ? Path.Combine(documents, "presentation")
                 : null;
             accelerometer = new CMMotionManager { AccelerometerUpdateInterval = 1.0 / 50 };
+            var overrides = textures.Content.ToDictionary();
+            foreach (var (path, bytes) in textures.SoundEffects)
+                overrides.Add(path, bytes);
+            var songErrors = new List<string>();
+            foreach (var song in textures.ImportedSongs)
+            {
+                var asset = $"Content/audio/{song.Name}.xnb";
+                var original = Path.Combine(prepared.Payload, asset);
+                try
+                {
+                    var media = Path.GetRelativePath(Path.GetDirectoryName(original)!, song.Path);
+                    overrides.Add(asset, XapContent.RewriteSong(File.ReadAllBytes(original), song.Name + ".m4a", media,
+                        song.DurationMilliseconds));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    songErrors.Add($"Could not select enhanced song {song.Name}: {error.Message}");
+                }
+            }
             session = new(prepared.Payload, logPath, Path.Combine(support, "Saves"), probeOutput: probe,
                 traceTouches: File.Exists(Path.Combine(documents, "ProbeTouch")),
                 readAccelerometer: accelerometer.AccelerometerAvailable ? ReadAccelerometer : null,
-                readSafeArea: ReadSafeArea);
+                readSafeArea: ReadSafeArea, enhancedContent: overrides);
             session.Record($"Build {NSBundle.MainBundle.InfoDictionary?["CFBundleVersion"]}, source: {prepared.Source}.");
+            foreach (var diagnostic in textures.Diagnostics.Concat(songErrors))
+                session.Record(diagnostic);
             var graphics = session.Game.Services.GetService<IGraphicsDeviceManager>() as GraphicsDeviceManager
                 ?? throw new InvalidOperationException("The original game did not create a graphics device manager.");
             graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
@@ -243,7 +330,9 @@ public sealed class AppDelegate : UIApplicationDelegate
         accelerometer = null;
     }
 
-    private void ShowStatus(string message, Action? retry = null)
+    private void ShowStatus(string message, Action? retry = null) => GetStartupStatus().Show(message, retry);
+
+    private StartupStatus GetStartupStatus()
     {
         if (startupStatus is null)
         {
@@ -253,7 +342,7 @@ public sealed class AppDelegate : UIApplicationDelegate
 #pragma warning restore CA1422
             Window.MakeKeyAndVisible();
         }
-        startupStatus.Show(message, retry);
+        return startupStatus;
     }
 
     private sealed class StartupStatus : UIViewController
@@ -267,6 +356,7 @@ public sealed class AppDelegate : UIApplicationDelegate
             base.ViewDidLoad();
             var view = View!;
             view.BackgroundColor = UIColor.SystemBackground;
+            retryButton.Hidden = retry is null;
             retryButton.SetTitle("Retry", UIControlState.Normal);
             retryButton.TouchUpInside += (_, _) =>
             {
@@ -293,7 +383,7 @@ public sealed class AppDelegate : UIApplicationDelegate
             ]);
         }
 
-        public void Show(string message, Action? retryAction)
+        public void Show(string? message, Action? retryAction)
         {
             label.Text = message;
             retry = retryAction;

@@ -5,12 +5,12 @@ using Port.Prepare;
 
 namespace Port.IosGame;
 
-internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xap = null)
+internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xap = null, bool FirstImport = false)
 {
     // Increment when an import format changes in a way that requires preparing the XAP again.
     private const string ImportDirectory = "ImportedXap-v1";
 
-    public static StagedGame Open(string documents, string support, string bundle)
+    public static StagedGame Open(string documents, string support, string bundle, Action? onImportStarted = null)
     {
         var destination = Path.Combine(support, ImportDirectory);
         var configuration = Path.Combine(bundle, "Preparation");
@@ -32,16 +32,20 @@ internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xa
         var packages = Directory.EnumerateFiles(documents)
             .Where(path => Path.GetExtension(path).Equals(".xap", StringComparison.OrdinalIgnoreCase))
             .Take(2).ToArray();
+        var previous = OpenLegacy(support);
         if (packages.Length == 0)
         {
-            if (OpenLegacy(support) is { } previous)
+            if (previous is not null)
                 return new(previous, "existing prepared content");
             throw new FileNotFoundException(
-                "Copy your ilomilo v1.2.0.0 .xap into the app’s Documents, then tap Retry.", cacheError);
+                "Copy your ilomilo v1.2.0.0 .xap into the app’s Documents, then tap Retry.\n" +
+                "For optional texture and audio upgrades, add an Xbox 360 package or a ZIP of ilomilo plus (Windows) assets " +
+                "to the same folder.", cacheError);
         }
         if (packages.Length > 1)
             throw new InvalidDataException("Keep one ilomilo .xap in the app’s Documents, then tap Retry.");
 
+        onImportStarted?.Invoke();
         Directory.CreateDirectory(support);
         var staging = Path.Combine(support, "." + ImportDirectory + "-staging");
         if (Directory.Exists(staging))
@@ -64,7 +68,7 @@ internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xa
                 Directory.Delete(destination, recursive: true);
             Directory.Move(prepared, destination);
             return new(Path.Combine(destination, "payload"), "new XAP import",
-                new(packages[0], imported.Receipt.XapSha256));
+                new(packages[0], imported.Receipt.XapSha256), FirstImport: previous is null && cacheError is null);
         }
         finally
         {

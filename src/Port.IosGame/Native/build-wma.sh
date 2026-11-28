@@ -30,7 +30,7 @@ clang=$(xcrun --sdk "$sdk" --find clang)
     --cc="$clang" --sysroot="$sdk_root" --extra-cflags="-target $target" --extra-ldflags="-target $target" \
     --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-network \
     --disable-avdevice --disable-avfilter --disable-swresample --disable-swscale --disable-x86asm \
-    --enable-protocol=file --enable-demuxer=asf --enable-decoder=wmav2
+    --enable-protocol=file --enable-demuxer=asf,wav --enable-decoder=wmav2,adpcm_ms,xma2,pcm_s16le
 make -j "$(sysctl -n hw.logicalcpu 2>/dev/null || echo 4)" libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a
 "$clang" -target "$target" -isysroot "$sdk_root" -I. -I../ffmpeg-8.0.1 \
     -Wall -Wextra -Werror -O2 -c "$native/wma.c" -o wma.o

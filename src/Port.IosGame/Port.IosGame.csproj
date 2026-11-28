@@ -9,7 +9,7 @@
     <ApplicationId>$(IlomiloIosGameBundleIdentifier)</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
     <AppIcon>AppIcon</AppIcon>
-    <ApplicationVersion>17</ApplicationVersion>
+    <ApplicationVersion>24</ApplicationVersion>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <MtouchLink>None</MtouchLink>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
@@ -27,7 +27,7 @@
     <NativeReference Include="$(WmaBuildDirectory)/libIlomiloWma.a">
       <Kind>Static</Kind>
       <Frameworks>AudioToolbox CoreFoundation</Frameworks>
-      <LinkerFlags>-u _ilomilo_convert_wma</LinkerFlags>
+      <LinkerFlags>-u _ilomilo_convert_wma -u _ilomilo_convert_donor_wav -u _ilomilo_convert_effect_wav</LinkerFlags>
     </NativeReference>
     <Compile Include="../Port.Content/*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Port.Host/*.cs" Link="%(Filename)%(Extension)" />

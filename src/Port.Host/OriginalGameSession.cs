@@ -21,7 +21,8 @@ internal sealed class OriginalGameSession : IDisposable
     public OriginalGameSession(string payload, string logPath, string savePath, bool desktop = false,
         string? probeOutput = null, bool traceTouches = false,
         Func<(double X, double Y, double Z)?>? readAccelerometer = null,
-        Func<Game, Viewport, Rectangle>? readSafeArea = null)
+        Func<Game, Viewport, Rectangle>? readSafeArea = null,
+        IReadOnlyDictionary<string, byte[]>? enhancedContent = null)
     {
         payload = Path.GetFullPath(payload);
         var contentRoot = Path.Combine(payload, "Content");
@@ -51,15 +52,16 @@ internal sealed class OriginalGameSession : IDisposable
         {
             var clock = probeOutput is null ? null : entry.GetField("clk", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingFieldException(entry.FullName, "clk");
-            presentation = new GamePresentation(scaleToDisplay, probeOutput, () => (int)clock!.GetValue(Game)!,
+            presentation = new GamePresentation(scaleToDisplay,
+                probeOutput, () => (int)clock!.GetValue(Game)!,
                 screen is null ? null : GetScreen, readSafeArea, CancelOriginalTouches, gameLog.WriteLine);
         }
         bridge = new BridgeSession(hasAccelerometer: readAccelerometer is not null)
         {
             OfflineTrial = false,
             ContentFactory = (services, root) => new ExactContentManager(services,
-                root.Length == 0 ? payload : contentRoot),
-            OpenContent = path => OpenContentFile(payload, path),
+                root.Length == 0 ? payload : contentRoot, enhancedContent, root.Length == 0 ? "" : "Content/", LogOverride),
+            OpenContent = path => OpenContentFile(payload, path, enhancedContent, LogOverride),
             Log = gameLog.WriteLine,
             SaveDirectory = Path.GetFullPath(savePath),
             BeginDraw = presentation is null ? null : presentation.Begin,
@@ -80,7 +82,7 @@ internal sealed class OriginalGameSession : IDisposable
             logField.SetValue(null, gameLog);
             game = (Game)(Activator.CreateInstance(entry) ?? throw new InvalidOperationException("Game construction failed."));
             var oldContent = game.Content;
-            game.Content = new ExactContentManager(game.Services, contentRoot);
+            game.Content = new ExactContentManager(game.Services, contentRoot, enhancedContent, "Content/", LogOverride);
             oldContent.Dispose();
             Game = game;
             if (scaleToDisplay)
@@ -116,6 +118,8 @@ internal sealed class OriginalGameSession : IDisposable
             (engine.GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic,
                 [typeof(object), typeof(EventArgs)]) ?? throw new MissingMethodException(engine.FullName, name))
             .CreateDelegate<EventHandler<EventArgs>>(Game);
+
+        void LogOverride(string path) => gameLog.WriteLine($"Opened enhanced content: {path}.");
 
         void CancelOriginalTouches(int? currentScreen)
         {
@@ -169,13 +173,19 @@ internal sealed class OriginalGameSession : IDisposable
             GameMediaPlayer.ActiveSongChanged -= originalActiveSongChanged;
     }
 
-    private static Stream OpenContentFile(string payload, string path)
+    private static Stream OpenContentFile(string payload, string path,
+        IReadOnlyDictionary<string, byte[]>? enhancedContent, Action<string> opened)
     {
         path = path.Replace('\\', '/');
         var fullPath = Path.GetFullPath(path, payload);
         if (!fullPath.StartsWith(Path.Combine(payload, "Content") + Path.DirectorySeparatorChar,
                 StringComparison.Ordinal))
             throw new FileNotFoundException($"Content stream is outside the staged content: {path}");
+        if (enhancedContent?.TryGetValue(path, out var bytes) == true)
+        {
+            opened(path);
+            return new MemoryStream(bytes, writable: false);
+        }
         return File.OpenRead(fullPath);
     }
 

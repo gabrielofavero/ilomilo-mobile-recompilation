@@ -5,9 +5,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Port.Bridge/Port.Bridge.csproj" />
+    <ProjectReference Include="../../src/Port.Prepare/Port.Prepare.csproj" />
+    <Compile Include="../../src/Port.Content/ExactContentManager.cs" Link="ExactContentManager.cs" />
     <Compile Include="../../src/Port.Host/PreparedAssemblies.cs" Link="PreparedAssemblies.cs" />
     <Compile Include="../../src/Port.Host/GameCanvas.cs" Link="GameCanvas.cs" />
     <Compile Include="../../src/Port.Host/GameTouchInput.cs" Link="GameTouchInput.cs" />
     <Compile Include="../../src/Port.IosGame/StagedGame.cs" Link="StagedGame.cs" />
+    <Compile Include="../../src/Port.IosGame/XapContent.cs" Link="XapContent.cs" />
   </ItemGroup>
 </Project>

@@ -1,11 +1,47 @@
-# ilomilo mobile recompilation
+# ilomilo (mobile): Recompilation
 
-A MonoGame port of the Windows Phone version of ilomilo for Android and iOS, with architecture and an early framework probe for future standalone Meta Quest 3 VR. A desktop host will support development and compatibility checks. MonoGame remains the provisional baseline while KNI and OpenXR integration are evaluated; a complete Quest port is later work.
+Welcome!
 
-The project follows the folder structure and local XAP preparation approach used by the sister Z0MB1ES recompilation project. The player's compiled game assemblies and assets remain local; authored compatibility code adapts them to MonoGame.
+This project statically recompiles the [Windows Phone 7 version of ilomilo](https://web.archive.org/web/20101111023408/http://blog.ilomilo.com/2010/11/ilomilo-released-for-windows-phone-7/). The strategy is porting the original XNA code into MonoGame. The target platforms are iOS, Android, and Meta Quest 2/3 (VR/XR).
 
-Stages 0 through 6 are complete. The physical iPhone passed XAP import and reboot, all 497 XNB loads, audio probes, and the first gameplay validation. Stage 7 covers iOS input, lifecycle, and persistence. [iOS game host](docs/runtime/ios-game.md) · [Implementation plan](docs/plans/in-progress/2026-11-19-monogame-mobile-port.md)
+This version in particular was considered dead media, as it's the only version you can no longer buy in any store, and it was made for a mobile platform that's been defunct for almost a decade. So... not dead anymore :)
 
-To inspect your supported local XAP, run `. ./dev.ps1` and then `inspect-game` (optionally `-XapPath <path>`). Requirements and validation commands are in the [inspection guide](docs/foundation/inspection.md). All original and derived game material stays ignored.
+## Some possible questions
 
-Authored port code will use the GNU General Public License, version 2, matching the sister project. See [LICENSE](LICENSE). The original game and third-party dependencies retain their own licenses and notices.
+### Why am I recompiling from WP7? Why not 360 or PC?
+Honestly, gain and scope. This is the only version that uses XNA, which is light years easier to recompile compared to something like rexglue for the 360.
+
+Recompiling the PC version would be the dream, as it is the most feature-complete and supports all input types, but it is a 32-bit Windows 8 game. It's simply more work than I want to take on.
+
+On the brightside, this version is light by nature, so it can work well even on weak devices.
+
+### Why no PC/Console port?
+The WP7 version is very scaled down. Fewer levels, less content and all. I don't want to spend the extra time fine-tuning versions that will probably disappoint on full-fledged gaming devices for being pocket-sized.
+
+But honestly, since it's built on MonoGame, you can port to other platforms without massive adjustments! Feel free to fork this away and work on your iterations, as the [GPL v2 license](LICENSE) I chose fully allows for it.
+
+Oh, if you are on Windows, [ilomilo Plus](https://apps.microsoft.com/detail/9wzdncrfhw7p) is still available and, again, is the best version to play this game. If you are on Xbox One or Series, [ilomilo 360](https://www.xbox.com/en-us/games/store/ilomilo/C3S8ZQH9ZV50) is there as well. And finally, if you are on a Xenia-compatible device, the compatibility is great.
+
+### Why VR? Why not PCVR?
+This game is somewhat straightforward to port to VR, as it's one of those games that benefit a lot from a top-down view like with LEGO Dimensions, Lucky Scape, or Humanity. As for PCVR, it's a question of scope again. It would require a Windows port and another platform to maintain, while standalone is basically a modified android version. Buuut once again, feel free to fork it and adapt!
+
+## Enhancements
+
+On mobile, you won't see any new features if you compare to the original version. You can expect, however, adaptations for modern devices. Aspect ratio is no longer locked and texture swapping with the other versions is possible. So you can get a higher resolution and higher quality game compared to the original.
+
+On VR, the different POV itself is the enhancement lol
+
+## How to run
+TBD
+
+## How is content handled?
+
+No original game assets or code are included in this project. As with most respectable projects, this game only works when you provide the official assets.
+
+## Project status and future support
+
+Right now, I'm building iOS. Later Android. Later Quest 2/3. Issues section will be the contact point for reporting bugs. I'll do my best to fix them once reported.
+
+## Was AI used?
+
+Yes. This is an AI-assisted project. I also make changes manually and apply my own software development skills throughout the process.

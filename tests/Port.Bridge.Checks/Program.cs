@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Microsoft.Devices.Sensors;
 using Microsoft.Phone.Shell;
@@ -21,6 +22,7 @@ CheckOriginalTouchStates();
 CheckMappedTouches();
 CheckSaveStreams();
 CheckStagedContent();
+CheckSkyAtlas();
 if (args.Length == 1)
 {
     var loadedBridge = typeof(BridgeSession).Assembly.Location;
@@ -365,6 +367,44 @@ static void CheckStagedContent()
     {
         directory.Delete(recursive: true);
     }
+}
+
+static void CheckSkyAtlas()
+{
+    const int faceSize = 8;
+    const int width = 36;
+    const int height = 16;
+    const int blockBytes = 8;
+    var cube = new byte[6 * 4 * blockBytes];
+    // Two square faces have a black-to-white edge between block columns.
+    SetBlock(cube, 1, 0xffff);
+    SetBlock(cube, 3, 0xffff);
+    SetBlock(cube, 5, 0xffff);
+    SetBlock(cube, 7, 0xffff);
+    for (var block = 8; block < 12; block++)
+        SetBlock(cube, block, 0xf800);
+
+    var atlas = new byte[width * height * 4];
+    SkyAtlas.Pack(cube, faceSize, 1, [0, 9, 16, 24, 32, 40], atlas, width, height);
+    Require(Red(4, 3) == 0 && Red(5, 3) > 0 && Red(5, 3) < Red(6, 3) &&
+        Red(6, 3) < 255 && Red(7, 3) == 255, "A sky edge must interpolate across source block boundaries");
+    Require(Red(18, 1) == 255 && Red(18, 6) == 0, "Sky face orientation must apply before resampling");
+    Require(Red(22, 6) == 0 && Red(24, 6) == 255, "Sky sampling must stay inside each face's UV gutter");
+
+    // The old packer mapped each three-column tile to block columns [0, 1, 1].
+    var legacy = new byte[9 * 4 * blockBytes];
+    foreach (var block in new[] { 1, 2, 3, 4, 5, 10, 11 })
+        SetBlock(legacy, block, 0xffff);
+    foreach (var block in new[] { 6, 7, 8, 15, 16, 17 })
+        SetBlock(legacy, block, 0xf800);
+    var repaired = new byte[atlas.Length];
+    SkyAtlas.RepackLegacy(legacy, repaired, width, height);
+    Require(atlas.SequenceEqual(repaired), "Legacy sky atlases must recover the same texels as a fresh donor import");
+
+    byte Red(int x, int y) => atlas[(y * width + x) * 4];
+
+    static void SetBlock(byte[] target, int block, ushort color) =>
+        BinaryPrimitives.WriteUInt16LittleEndian(target.AsSpan(block * blockBytes), color);
 }
 
 static void RunOnWorker(Action action) => Task.Run(action).GetAwaiter().GetResult();

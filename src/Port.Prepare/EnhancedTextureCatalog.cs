@@ -9,6 +9,7 @@ internal static class EnhancedTextureCatalog
 {
     // The fingerprinted phone textures share this uncompressed Texture2D reader header.
     private const int XnbHeader = 167;
+    private const int TextureHeader = XnbHeader + 4 * sizeof(int);
 
     // Order determines the recorded source for equivalent textures offered in one scan.
     internal static readonly TextureDonor[] Donors =
@@ -64,6 +65,19 @@ internal static class EnhancedTextureCatalog
         if (width <= originalWidth || height <= originalHeight || width * originalHeight != height * originalWidth)
             throw new InvalidDataException($"Incompatible texture dimensions: {match.Path}.");
 
+        if (match.FaceTiles is { } tiles)
+        {
+            var faceSize = ReadInt(dds, 16);
+            var originalMips = ReadInt(phone, XnbHeader + 12);
+            if (tiles.Length != 6 || tiles.Any(tile => tile is < 0 or >= 48) ||
+                faceSize != 512 || ReadInt(dds, 12) != faceSize || ReadInt(dds, 112) != 0xfe00 ||
+                width != 2 * originalWidth || height != 2 * originalHeight ||
+                height != 2 * faceSize || mipCount != originalMips + 1)
+                throw new InvalidDataException($"Unexpected BC1 sky texture layout: {match.Path}.");
+            var sky = WriteSky(match, phone, dds.AsSpan(ddsHeader), Math.Max(1, ReadInt(dds, 28)));
+            return VerifyOutput(match, sky);
+        }
+
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(phone.AsSpan(0, XnbHeader));
@@ -80,22 +94,6 @@ internal static class EnhancedTextureCatalog
             writer.Write(rgba.Length);
             writer.Write(rgba);
         }
-        else if (match.FaceTiles is { } tiles)
-        {
-            var faceSize = ReadInt(dds, 16);
-            var originalMips = ReadInt(phone, XnbHeader + 12);
-            if (tiles.Length != 6 || tiles.Any(tile => tile is < 0 or >= 48) ||
-                faceSize != 512 || ReadInt(dds, 12) != faceSize || ReadInt(dds, 112) != 0xfe00 ||
-                width != 2 * originalWidth || height != 2 * originalHeight ||
-                height != 2 * faceSize || mipCount != (originalMips == 1 ? 1 : originalMips + 1))
-                throw new InvalidDataException($"Unexpected BC1 sky texture layout: {match.Path}.");
-            // Keep the authored 2:1 atlas and its original smaller mips for the phone mesh and sampler.
-            var atlas = Bc1SkyAtlas.Pack(dds.AsSpan(ddsHeader), faceSize, Math.Max(1, ReadInt(dds, 28)), tiles, width);
-            writer.Write(atlas.Length);
-            writer.Write(atlas);
-            if (mipCount > 1)
-                writer.Write(phone.AsSpan(XnbHeader + 16));
-        }
         else
         {
             if (ReadInt(dds, 12) != height || ReadInt(dds, 16) != width || ReadInt(dds, 28) != mipCount ||
@@ -104,7 +102,7 @@ internal static class EnhancedTextureCatalog
             var offset = ddsHeader;
             for (var mip = 0; mip < mipCount; mip++)
             {
-                var length = Bc1SkyAtlas.ByteCount(Math.Max(1, width >> mip), Math.Max(1, height >> mip));
+                var length = Bc1Texture.ByteCount(Math.Max(1, width >> mip), Math.Max(1, height >> mip));
                 if (length > dds.Length - offset)
                     throw new InvalidDataException($"Truncated BC1 mip: {match.Path}.");
                 writer.Write(length);
@@ -118,9 +116,59 @@ internal static class EnhancedTextureCatalog
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(6), result.Length);
         if (match.PhoneFaceRegion is not null)
             PreservePhoneFace(match, phone, result);
-        if (Hash(result) != match.OutputHash)
+        return VerifyOutput(match, result);
+    }
+
+    internal static byte[] UpgradeLegacySky(TextureMatch match, byte[] phone, byte[] enhanced)
+    {
+        var baseMip = enhanced.AsSpan(TextureHeader + sizeof(int), Bc1Texture.ByteCount(match.Width, match.Height));
+        return VerifyOutput(match, WriteSky(match, phone, baseMip, null));
+    }
+
+    private static byte[] WriteSky(TextureMatch match, byte[] phone, ReadOnlySpan<byte> source, int? cubeMipCount)
+    {
+        var (width, height, mipCount) = (match.Width, match.Height, match.MipCount);
+        var size = TextureHeader;
+        for (var mip = 0; mip < mipCount; mip++)
+            size += sizeof(int) + Math.Max(1, width >> mip) * Math.Max(1, height >> mip) * 4;
+        var xnb = new byte[size];
+        phone.AsSpan(0, XnbHeader).CopyTo(xnb);
+        BinaryPrimitives.WriteInt32LittleEndian(xnb.AsSpan(6), size);
+        // SurfaceFormat.Color (0) at XnbHeader.
+        BinaryPrimitives.WriteInt32LittleEndian(xnb.AsSpan(XnbHeader + 4), width);
+        BinaryPrimitives.WriteInt32LittleEndian(xnb.AsSpan(XnbHeader + 8), height);
+        BinaryPrimitives.WriteInt32LittleEndian(xnb.AsSpan(XnbHeader + 12), mipCount);
+        var baseLength = width * height * 4;
+        BinaryPrimitives.WriteInt32LittleEndian(xnb.AsSpan(TextureHeader), baseLength);
+        var atlas = xnb.AsSpan(TextureHeader + sizeof(int), baseLength);
+        if (cubeMipCount is { } count)
+            SkyAtlas.Pack(source, height / 2, count, match.FaceTiles!, atlas, width, height);
+        else
+            SkyAtlas.RepackLegacy(source, atlas, width, height);
+
+        // Preserve the authored phone mip chain below the new base level.
+        var targetOffset = TextureHeader + sizeof(int) + baseLength;
+        var phoneOffset = TextureHeader;
+        for (var mip = 1; mip < mipCount; mip++)
+        {
+            var mipWidth = Math.Max(1, width >> mip);
+            var mipHeight = Math.Max(1, height >> mip);
+            var length = mipWidth * mipHeight * 4;
+            BinaryPrimitives.WriteInt32LittleEndian(xnb.AsSpan(targetOffset), length);
+            var target = xnb.AsSpan(targetOffset + sizeof(int), length);
+            var phoneLength = ReadInt(phone, phoneOffset);
+            Bc1Texture.Decode(phone.AsSpan(phoneOffset + sizeof(int), phoneLength), mipWidth, mipHeight, target);
+            targetOffset += sizeof(int) + length;
+            phoneOffset += sizeof(int) + phoneLength;
+        }
+        return xnb;
+    }
+
+    private static byte[] VerifyOutput(TextureMatch match, byte[] bytes)
+    {
+        if (Hash(bytes) != match.OutputHash)
             throw new InvalidDataException($"Converted XNB fingerprint mismatch: {match.Path}.");
-        return result;
+        return bytes;
     }
 
     internal static void PreservePhoneFace(TextureMatch match, byte[] phone, byte[] enhanced)

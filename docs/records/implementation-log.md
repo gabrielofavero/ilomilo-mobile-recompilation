@@ -6,7 +6,7 @@ Created the MonoGame mobile implementation plan, documentation indexes, folder o
 
 Inspected the local XAP read-only and recorded its package and assembly fingerprints in the plan. The original package remains at its existing root path. No game code was extracted or changed, and no executable projects or build commands were added.
 
-At the time of this scaffold, implementation and device validation had not started. Stage 0 was the next task and now lives in the iOS plan. [Stage 0](../plans/in-progress/2026-11-19-ios-port.md#stage-0-establish-evidence-and-supported-input)
+At the time of this scaffold, implementation and device validation had not started. Stage 0 was the next task and now lives in the iOS plan. [Stage 0](../plans/done/2026-11-19-ios-port.md#stage-0-establish-evidence-and-supported-input)
 
 ## 2026-11-21 Stage 0 — supported input and evidence
 
@@ -113,3 +113,9 @@ The user confirmed Stage 6 validation on physical iPhone hardware.
 Build 14 uses a safe-area-aware UI with native display coverage, preserves multitouch contacts and drag coordinates, and cancels held touches on focus and orientation changes. The host coordinates native interruption state with the original music callbacks and refreshes its presentation resources on graphics resets. Saves preserve the original bytes at the game boundary, support legacy profiles, publish atomically, and can recover the previous valid copy. A broken replacement ZIP leaves the existing payload selected.
 
 Locked DesktopGL and iOS preparation and all 22 Python tests passed. Bridge checks passed for touch mapping, save recovery and payload replacement. The unsigned ARM64 IPA passed its package audit. The physical iPhone updated in place to signed build 14 and opened the existing legacy profile with an unchanged hash. The iPhone Simulator reached the title, resumed the song after a foreground transition, and reopened the same profile after a force relaunch and a valid ZIP replacement. A corrupt ZIP left the previous payload selected. [Stage 7 validation](../runtime/ios-game.md#stage-7)
+
+## 2026-11-28 iOS port closeout
+
+The maintainer accepted the port based on stable gameplay, good performance, and good thermals. The plan closed with the local build, Sideloadly, and Files-based XAP workflow documented. The plan preserves the scope of the physical-device and Simulator results. [iOS port closeout](../plans/done/2026-11-19-ios-port.md)
+
+The existing local IPA was build 24 (`0.1.0`, `org.ilomilo.recompilation`). ZIP integrity and bundle metadata checks passed. The archive includes the FFmpeg license. A filename scan found zero XAPs, staged payloads, original game assemblies, or signing files. Its SHA-256 is `5bb7901202afab299f9e10d3fb3c73712584c200ba296f32212955f346e023a8`.

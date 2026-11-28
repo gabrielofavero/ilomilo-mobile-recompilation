@@ -8,6 +8,7 @@ namespace Port.Prepare;
 public sealed class EnhancedTextures
 {
     private const int MaxTextureBytes = 2 * 1024 * 1024;
+    private const int MaxSkyAtlasBytes = 12 * 1024 * 1024;
     private const string Receipt = "receipt.json";
 
     private readonly string destination;
@@ -69,26 +70,9 @@ public sealed class EnhancedTextures
         if (pending.Count == 0)
             return true;
 
-        var combined = installed.Concat(pending).ToArray();
-        var temporary = destination + ".tmp";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            using (var file = File.Create(temporary))
-            {
-                using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
-                {
-                    using (var receipt = archive.CreateEntry(Receipt).Open())
-                        JsonSerializer.Serialize(receipt, combined.ToDictionary(x => x.Key, x => x.Value.Donor.Name));
-                    foreach (var (path, upgrade) in combined)
-                    {
-                        using var entry = archive.CreateEntry(path, CompressionLevel.NoCompression).Open();
-                        entry.Write(upgrade.Bytes);
-                    }
-                }
-                file.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, destination, overwrite: true);
+            WriteOverlay(installed.Concat(pending));
         }
         catch (Exception error) when (IsImportError(error))
         {
@@ -105,14 +89,38 @@ public sealed class EnhancedTextures
         return true;
     }
 
+    private void WriteOverlay(IEnumerable<KeyValuePair<string, Upgrade>> textures)
+    {
+        var entries = textures.ToArray();
+        var temporary = destination + ".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        using (var file = File.Create(temporary))
+        {
+            using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using (var receipt = archive.CreateEntry(Receipt).Open())
+                    JsonSerializer.Serialize(receipt, entries.ToDictionary(x => x.Key, x => x.Value.Donor.Name));
+                foreach (var (path, upgrade) in entries)
+                {
+                    var compression = upgrade.Bytes.Length > MaxTextureBytes ? CompressionLevel.Fastest : CompressionLevel.NoCompression;
+                    using var entry = archive.CreateEntry(path, compression).Open();
+                    entry.Write(upgrade.Bytes);
+                }
+            }
+            file.Flush(flushToDisk: true);
+        }
+        File.Move(temporary, destination, overwrite: true);
+    }
+
     private void OpenInstalled(Dictionary<TextureMatch, byte[]> originals)
     {
         if (!File.Exists(destination))
             return;
+        var migratedSky = false;
         try
         {
             using var file = File.OpenRead(destination);
-            if (file.Length > Matches.Length * MaxTextureBytes + 8192)
+            if (file.Length > Matches.Sum(MaxOutputBytes) + 8192)
                 throw new InvalidDataException("Stored enhanced textures exceed their size limit.");
             using var archive = new ZipArchive(file, ZipArchiveMode.Read);
             using var receipt = RequireEntry(archive, Receipt, 4096).Open();
@@ -129,25 +137,45 @@ public sealed class EnhancedTextures
                     throw new InvalidDataException($"Unknown stored enhanced texture or source: {path}.");
                 if (!originals.TryGetValue(match, out var phone))
                     continue;
-                var bytes = ReadEntry(RequireEntry(archive, path, MaxTextureBytes));
+                var bytes = ReadEntry(RequireEntry(archive, path, MaxOutputBytes(match)));
                 var hash = Hash(bytes);
-                var repaired = hash == match.LegacyOutputHash;
-                if (repaired)
+                if (hash == match.LegacyOutputHash)
                 {
-                    PreservePhoneFace(match, phone, bytes);
+                    if (match.FaceTiles is not null)
+                    {
+                        bytes = UpgradeLegacySky(match, phone, bytes);
+                        migratedSky = true;
+                        diagnostics.Add($"Resampled the stored enhanced sky texture: {path}.");
+                    }
+                    else
+                    {
+                        PreservePhoneFace(match, phone, bytes);
+                        diagnostics.Add($"Restored the phone face in stored enhanced texture: {path}.");
+                    }
                     hash = Hash(bytes);
                 }
                 if (hash != match.OutputHash)
                     throw new InvalidDataException($"Stored enhanced texture fingerprint mismatch: {path}.");
                 installed.Add(path, new(bytes, donor));
-                if (repaired)
-                    diagnostics.Add($"Restored the phone face in stored enhanced texture: {path}.");
             }
+            migratedSky &= installed.Count == sources.Count;
         }
         catch (Exception error) when (IsImportError(error) || error is JsonException)
         {
             installed.Clear();
             diagnostics.Add($"Stored enhanced textures could not be opened: {error.Message}");
+            return;
+        }
+
+        if (!migratedSky)
+            return;
+        try
+        {
+            WriteOverlay(installed);
+        }
+        catch (Exception error) when (IsImportError(error))
+        {
+            diagnostics.Add($"Repaired sky textures could not be saved: {error.Message}");
         }
     }
 
@@ -239,6 +267,8 @@ public sealed class EnhancedTextures
         var bytes = File.ReadAllBytes(path);
         return Hash(bytes) == match.PhoneHash ? bytes : null;
     }
+
+    private static int MaxOutputBytes(TextureMatch match) => match.FaceTiles is null ? MaxTextureBytes : MaxSkyAtlasBytes;
 
     private static bool IsImportError(Exception error) => error is IOException or UnauthorizedAccessException or InvalidDataException;
 

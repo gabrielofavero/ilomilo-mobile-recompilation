@@ -8,7 +8,7 @@
 - [Local preparation](foundation/preparation.md) and [ABI checks](compatibility/stage2-abi.md) cover the private payload workflow and destination validation.
 - [Compatibility bridge](compatibility/stage3-bridge.md) records platform call behavior, guarded rewrites and DesktopGL CLR validation.
 - [iOS imported IL probe](runtime/ios-payload-probe.md) records the Simulator and physical iPhone execution gates.
-- [iOS original game host](runtime/ios-game.md) covers staging, gameplay, presentation, and Stage 7 device validation.
+- Build, sideload, and import the XAP on iOS. The guide also records gameplay, presentation, and device validation. [iOS original game host](runtime/ios-game.md)
 - [iOS content and audio probe](runtime/ios-content-probe.md) records XNB compatibility, conversions, playback checks and the physical Stage 5 gate.
 - [Original phone diagnosis](foundation/phone-recovery.md): connected Lumia, observed license failures and recovery state.
 - [Behavior evidence](records/behavior-evidence.md): package facts, IL inference, reference phone status and stereo risks.

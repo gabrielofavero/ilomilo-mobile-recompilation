@@ -32,7 +32,10 @@ On mobile, you won't see any new features if you compare to the original version
 On VR, the different POV itself is the enhancement lol
 
 ## How to run
-TBD
+
+When available, you will be able to download the packages on the releases section. Once installed, you'll follow the in game instructuctions to point to the official assets. And of course, no original asset is present on the packages themselves.
+
+Keep in mind we are using **ilomilo v1.2.0.0 XAP** as the base game. Different versions are untested and probably won't work.
 
 ## How is content handled?
 
@@ -40,7 +43,7 @@ No original game assets or code are included in this project. As with most respe
 
 ## Project status and future support
 
-Right now, I'm building iOS. Later Android. Later Quest 2/3. Issues section will be the contact point for reporting bugs. I'll do my best to fix them once reported.
+The iOS port is complete. Android is next, followed by Quest 2/3. Use Issues to report bugs. [Platform plans](docs/plans/README.md)
 
 ## Was AI used?
 

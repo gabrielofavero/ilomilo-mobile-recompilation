@@ -1,6 +1,6 @@
 # Feature matrix
 
-Stage 0 baseline, 2026-11-21. All behavior is **IL/data inference** until a run is recorded. The connected original Windows Phone boots, but ilomilo does not launch; the installed game version is unverified. Desktop, Android, iOS and Quest execution are all **not run**. This matrix records evidence and later acceptance work, not passing gameplay results.
+This matrix records the 2026-11-21 Stage 0 static baseline. Content classifications come from IL and game data. The original Windows Phone booted, but ilomilo did not launch and its installed version was unverified. Subsequent iOS runs verified content loading, gameplay, and save retention. [iOS content results](../runtime/ios-content-probe.md#recorded-validation) · [iOS gameplay results](../runtime/ios-game.md#validation)
 
 ## Content candidates
 
@@ -16,7 +16,7 @@ The catalog is derived from complete custom-template parsing and original index/
 | Second finale | world6/11 | 1 | Train finale scene, index 60; TRAIN/TRAINSEAT objects. | Interactive extent and final progression. |
 | Second bonuses | world7/01–02 | 2 | Bonus puzzle candidates, indices 61–62. | Unlock requirements and completion. |
 
-This gives **61 puzzle candidates and two separately identified train scenes**. All 63 templates contain ILO/MILO spawns and cube geometry. A train scene may itself be interactive; its presence does not prove that it is an ordinary selectable puzzle. No candidate has yet been played or completed.
+This gives **61 puzzle candidates and two separately identified train scenes**. All 63 templates contain ILO/MILO spawns and cube geometry. Interaction and selection behavior for the train scenes still need execution evidence.
 
 ## Coverage and acceptance backlog
 
@@ -37,4 +37,4 @@ This gives **61 puzzle candidates and two separately identified train scenes**. 
 | Touch/sensors/controllers | TouchPanel/gesture, accelerometer, keyboard and gamepad calls. | Actual bindings, safe areas, scaling, cancellation and lifecycle recovery. |
 | Frame pacing and stereo seams | Fixed-step request, draw-time writes, multiple camera producers/effect consumers, UI and target switching. | Preserve simulation cadence; prove offscreen rendering before any stereo adaptation. |
 
-For subsequent runs, record platform/build identity, device or emulator, reference provenance, exact case, expected/actual result and trace location. Keep proprietary captures and traces private. Stage 8 must replace group-level coverage with per-level progression and completion results from the generated catalog; Stage 0 closes only static evidence collection.
+For subsequent runs, record platform/build identity, device or emulator, reference provenance, exact case, expected/actual result and trace location. Keep proprietary captures and traces private. The iOS closeout records the scope of the maintainer's acceptance and the remaining per-level coverage. [iOS Stage 8](../plans/done/2026-11-19-ios-port.md#stage-8-validate-the-complete-game-and-performance-on-ios)

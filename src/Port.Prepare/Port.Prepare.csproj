@@ -6,6 +6,7 @@
     <RuntimeIdentifiers Condition="$(RuntimeIdentifiers.StartsWith('ios'))"></RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Port.Bridge.Checks" />
     <ProjectReference Include="../Port.Analysis/Port.Analysis.csproj" />
     <EmbeddedResource Include="../../config/enhanced-assets.json" LogicalName="Port.Prepare.EnhancedAssets.json" />
   </ItemGroup>

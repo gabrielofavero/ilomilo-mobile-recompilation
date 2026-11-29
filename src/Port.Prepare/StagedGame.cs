@@ -1,26 +1,27 @@
 using System.Security.Cryptography;
-using Microsoft.Xna.Framework;
-using Port.Bridge;
-using Port.Prepare;
 
-namespace Port.IosGame;
+namespace Port.Prepare;
 
-internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xap = null, bool FirstImport = false)
+public sealed record StagedGame(string Payload, string Source, ImportedXap? Xap = null, bool FirstImport = false)
 {
     // Increment when an import format changes in a way that requires preparing the XAP again.
     private const string ImportDirectory = "ImportedXap-v1";
 
-    public static StagedGame Open(string documents, string support, string bundle, Action? onImportStarted = null)
+    public static StagedGame Open(string documents, string support, string configuration, string platform,
+        Func<(string Framework, string Bridge, string[] Runtime)> assemblyPaths,
+        Action<string, string> convertMusic, string musicExtension, Func<StagedGame?> openLegacy,
+        string? selectedXap = null, Action? onImportStarted = null)
     {
         var destination = Path.Combine(support, ImportDirectory);
-        var configuration = Path.Combine(bundle, "Preparation");
         Exception? cacheError = null;
         if (Directory.Exists(destination))
         {
             try
             {
-                var cached = XapAssemblyImport.Open(destination, configuration);
-                RequireContent(cached.Payload);
+                // Previous Android receipts could contain assemblies prepared without the mobile patches.
+                var cached = XapAssemblyImport.Open(destination, configuration,
+                    requiredPlatform: platform == "android" ? platform : null);
+                RequireContent(cached.Payload, musicExtension);
                 return new(cached.Payload, "cached XAP");
             }
             catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
@@ -29,21 +30,19 @@ internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xa
             }
         }
 
-        var packages = Directory.EnumerateFiles(documents)
+        var packages = selectedXap is not null ? [selectedXap] : Directory.EnumerateFiles(documents)
             .Where(path => Path.GetExtension(path).Equals(".xap", StringComparison.OrdinalIgnoreCase))
             .Take(2).ToArray();
-        var previous = OpenLegacy(support);
+        var previous = openLegacy();
         if (packages.Length == 0)
         {
             if (previous is not null)
-                return new(previous, "existing prepared content");
-            throw new FileNotFoundException(
-                "Copy your ilomilo v1.2.0.0 .xap into the app’s Documents, then tap Retry.\n" +
-                "For optional texture and audio upgrades, add an Xbox 360 package or a ZIP of ilomilo plus (Windows) assets " +
-                "to the same folder.", cacheError);
+                return previous;
+            throw new FileNotFoundException(cacheError is null ? StartupPackages.MissingXap :
+                "The installed game files could not be opened. Add or select your ilomilo .xap again.", cacheError);
         }
         if (packages.Length > 1)
-            throw new InvalidDataException("Keep one ilomilo .xap in the app’s Documents, then tap Retry.");
+            throw new InvalidDataException("Keep one ilomilo .xap in Documents or select the one you want to import.");
 
         onImportStarted?.Invoke();
         Directory.CreateDirectory(support);
@@ -54,21 +53,18 @@ internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xa
         try
         {
             using var source = File.OpenRead(packages[0]);
-            var runtimePaths = Directory.GetFiles(bundle, "*.dll").Where(path => Path.GetFileName(path) is
-                "mscorlib.dll" or "netstandard.dll" or "System.dll" ||
-                Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) ||
-                Path.GetFileName(path).StartsWith("Microsoft.", StringComparison.Ordinal)).ToArray();
+            var (framework, bridge, runtime) = assemblyPaths();
             var prepared = Path.Combine(staging, "prepared");
-            var imported = XapAssemblyImport.Prepare(source, prepared, configuration, typeof(Game).Assembly.Location,
-                typeof(BridgeSession).Assembly.Location, runtimePaths);
-            XapContent.Prepare(source, imported.Payload, XapContent.ConvertMusic);
-            RequireContent(imported.Payload);
+            var imported = XapAssemblyImport.Prepare(source, prepared, configuration, framework, bridge, runtime, platform);
+            XapContent.Prepare(source, imported.Payload, convertMusic, musicExtension);
+            RequireContent(imported.Payload, musicExtension);
 
             if (Directory.Exists(destination))
                 Directory.Delete(destination, recursive: true);
             Directory.Move(prepared, destination);
             return new(Path.Combine(destination, "payload"), "new XAP import",
-                new(packages[0], imported.Receipt.XapSha256), FirstImport: previous is null && cacheError is null);
+                selectedXap is null ? new(packages[0], imported.Receipt.XapSha256) : null,
+                FirstImport: previous is null && cacheError is null);
         }
         finally
         {
@@ -76,14 +72,14 @@ internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xa
         }
     }
 
-    private static void RequireContent(string payload)
+    private static void RequireContent(string payload, string musicExtension)
     {
         if (!File.Exists(Path.Combine(payload, XapContent.Cubemap)) ||
-            !File.Exists(Path.Combine(payload, "Content", "audio", "title.m4a")))
+            !File.Exists(Path.Combine(payload, "Content", "audio", "title" + musicExtension)))
             throw new InvalidDataException("The prepared XAP is missing game content.");
     }
 
-    private static string? OpenLegacy(string support)
+    public static StagedGame? OpenLegacy(string support)
     {
         var versions = Path.Combine(support, "GamePayload");
         var current = Path.Combine(versions, "current");
@@ -96,19 +92,21 @@ internal sealed record StagedGame(string Payload, string Source, ImportedXap? Xa
         return File.Exists(Path.Combine(payload, "WPGame.dll")) &&
                File.Exists(Path.Combine(payload, "IloMilo.dll")) &&
                File.Exists(Path.Combine(payload, "SkinnedModel.dll")) &&
-               Directory.Exists(Path.Combine(payload, "Content")) ? payload : null;
+               Directory.Exists(Path.Combine(payload, "Content")) ? new(payload, "existing prepared content") : null;
     }
 }
 
-internal sealed record ImportedXap(string Path, string Sha256)
+public sealed record ImportedXap(string Path, string Sha256)
 {
     public void Delete()
     {
         try
         {
-            using var source = File.OpenRead(Path);
-            if (Convert.ToHexStringLower(SHA256.HashData(source)) != Sha256)
-                throw new IOException("The XAP changed after it was imported.");
+            using (var source = File.OpenRead(Path))
+            {
+                if (Convert.ToHexStringLower(SHA256.HashData(source)) != Sha256)
+                    throw new IOException("The XAP changed after it was imported.");
+            }
             File.Delete(Path);
         }
         catch (FileNotFoundException)

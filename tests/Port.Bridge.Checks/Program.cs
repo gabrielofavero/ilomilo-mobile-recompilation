@@ -10,7 +10,6 @@ using Microsoft.Xna.Framework.Input.Touch;
 using Port.Bridge;
 using Port.Content;
 using Port.Host;
-using Port.IosGame;
 using Port.Prepare;
 
 CheckLifecycleAndMotion();
@@ -308,10 +307,12 @@ static void CheckStagedContent()
         var saves = Directory.CreateDirectory(Path.Combine(support, "Saves")).FullName;
         var profile = Path.Combine(saves, "profile.imp");
         File.WriteAllText(profile, "separate save");
-        var bundle = directory.FullName;
+        var configuration = Directory.CreateDirectory(Path.Combine(directory.FullName, "Preparation")).FullName;
         var importStarts = 0;
-        StagedGame Open() => StagedGame.Open(documents, support, bundle, () => importStarts++);
-        RequireThrows<FileNotFoundException>(() => Open(), "Copy your ilomilo");
+        StagedGame Open() => StagedGame.Open(documents, support, configuration, "ios", () => ("", "", []),
+            (_, _) => throw new InvalidOperationException("The fixture should not convert audio."), ".m4a",
+            () => StagedGame.OpenLegacy(support), onImportStarted: () => importStarts++);
+        RequireThrows<FileNotFoundException>(() => Open(), "No game XAP found");
         Require(importStarts == 0, "A missing XAP should show instructions without reporting import progress");
 
         var fingerprint = new string('a', 64);
@@ -338,7 +339,6 @@ static void CheckStagedContent()
             Read(payloadManager, "Content/fixture.xnb") == "enhanced texture" &&
             File.ReadAllText(profile) == "separate save", "Both asset roots use the overlay with the save intact");
 
-        var configuration = Directory.CreateDirectory(Path.Combine(bundle, "Preparation")).FullName;
         File.WriteAllText(Path.Combine(configuration, "supported-versions.json"), $$$"""
             {"schemaVersion":1,"versions":[
                 {"id":"fixture","xapSha256":"{{{fingerprint}}}","zipEntries":0,"assemblies":{},"satelliteAssemblies":{}}

@@ -16,7 +16,7 @@ public static class XapAssemblyImport
     }
 
     public static ImportedAssemblies Prepare(Stream source, string destination, string configuration,
-        string frameworkPath, string bridgePath, string[] runtimePaths)
+        string frameworkPath, string bridgePath, string[] runtimePaths, string? platform = null)
     {
         source.Position = 0;
         var hash = Convert.ToHexStringLower(SHA256.HashData(source));
@@ -49,14 +49,17 @@ public static class XapAssemblyImport
             }
 
             var patches = Read<PatchPlan>(Path.Combine(configuration, version.Id + ".json"));
+            var targetPlatform = platform ?? (OperatingSystem.IsAndroid() ? "android" :
+                OperatingSystem.IsIOS() ? "ios" : null);
             var result = AssemblyPreparation.Run(original, payload, paths, frameworkPath,
-                runtimePaths, bridgePath, [], patches, OperatingSystem.IsIOS() ? "ios" : null);
+                runtimePaths, bridgePath, [], patches, targetPlatform);
             if (result.Issues.Length != 0)
                 throw new InvalidDataException($"Imported assemblies have {result.Issues.Length} ABI issues. " +
                     string.Join(Environment.NewLine, result.Issues.Take(8)));
 
             var receipt = new AssemblyImportReceipt(version.Id, hash, result.AppliedPatches.Length,
-                paths.ToDictionary(path => path, path => HashFile(Path.Combine(payload, path)), StringComparer.Ordinal));
+                paths.ToDictionary(path => path, path => HashFile(Path.Combine(payload, path)), StringComparer.Ordinal),
+                targetPlatform);
             Directory.Delete(original, recursive: true);
             File.WriteAllText(Path.Combine(workspace, "receipt.json"), JsonSerializer.Serialize(receipt, JsonOptions));
             Directory.Move(workspace, destination);
@@ -69,13 +72,18 @@ public static class XapAssemblyImport
         }
     }
 
-    public static ImportedAssemblies Open(string destination, string configuration)
+    public static void Validate(Stream source, string configuration) =>
+        FindVersion(configuration, Convert.ToHexStringLower(SHA256.HashData(source)));
+
+    public static ImportedAssemblies Open(string destination, string configuration, string? requiredPlatform = null)
     {
         var receipt = Read<AssemblyImportReceipt>(Path.Combine(destination, "receipt.json"));
         var version = FindVersion(configuration, receipt.XapSha256);
         var paths = OriginalAssemblies(version).Keys;
         if (receipt.Version != version.Id || !paths.ToHashSet(StringComparer.Ordinal).SetEquals(receipt.Hashes.Keys))
             throw new InvalidDataException("The persisted assembly receipt does not match the supported XAP.");
+        if (requiredPlatform is not null && receipt.Platform != requiredPlatform)
+            throw new InvalidDataException("The stored XAP needs to be imported again to apply the current platform patches.");
         var payload = Path.Combine(destination, "payload");
         foreach (var path in paths)
             if (HashFile(Path.Combine(payload, path)) != receipt.Hashes[path])
@@ -111,4 +119,4 @@ public static class XapAssemblyImport
 
 public sealed record ImportedAssemblies(string Payload, AssemblyImportReceipt Receipt);
 public sealed record AssemblyImportReceipt(string Version, string XapSha256, int AppliedPatches,
-    Dictionary<string, string> Hashes);
+    Dictionary<string, string> Hashes, string? Platform = null);

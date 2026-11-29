@@ -101,7 +101,7 @@ internal sealed class GuardedCallPatches(PatchPlan plan, AssemblyDefinition brid
                 ApplyDrawHook(module, method, draw);
             if (patch.StorageHook is { } storage)
                 ApplyStorageHook(module, method, storage);
-            if (platform is ("ios" or "android-arm64" or "android-x64") && patch.MobileBranch is { } branch)
+            if (platform is ("ios" or "android" or "android-arm64" or "android-x64") && patch.MobileBranch is { } branch)
             {
                 var start = method.Body.Instructions.SingleOrDefault(i => i.Offset == branch.Offset);
                 var target = method.Body.Instructions.SingleOrDefault(i => i.Offset == branch.TargetOffset);

@@ -6,6 +6,7 @@ using Port.Bridge;
 using Port.Host;
 using Port.Prepare;
 using UIKit;
+using UniformTypeIdentifiers;
 
 namespace Port.IosGame;
 
@@ -20,6 +21,7 @@ public sealed class AppDelegate : UIApplicationDelegate
     private bool active;
     private Action? startWhenActive;
     private StartupStatus? startupStatus;
+    private string? selectedDonorName;
 
     public override UIWindow? Window { get; set; }
 
@@ -35,39 +37,50 @@ public sealed class AppDelegate : UIApplicationDelegate
         BeginPreparation(documents, support, bundle, logPath);
     }
 
-    private void BeginPreparation(string documents, string support, string bundle, string logPath)
+    private void BeginPreparation(string documents, string support, string bundle, string logPath,
+        bool useSelection = false)
     {
-        startupStatus?.Show(null, null);
-        _ = PrepareAndStart(documents, support, bundle, logPath);
+        ShowStatus(useSelection ? "Preparing ilomilo…" : "Checking Documents…");
+        _ = PrepareAndStart(documents, support, bundle, logPath, useSelection);
     }
 
-    private async Task PrepareAndStart(string documents, string support, string bundle, string logPath)
+    private async Task PrepareAndStart(string documents, string support, string bundle, string logPath,
+        bool useSelection)
     {
         StagedGame prepared;
         EnhancedTextures textures;
+        var configuration = Path.Combine(bundle, "Preparation");
+        var packages = new StartupPackages(support, configuration);
         try
         {
             (prepared, textures) = await Task.Run(() =>
             {
-                var game = StagedGame.Open(documents, support, bundle,
+                var selectedXap = useSelection ? packages.SelectedXap ??
+                    throw new FileNotFoundException("Choose a game XAP before beginning the import.") : null;
+                var game = StagedGame.Open(documents, support, configuration, "ios",
+                    () => (typeof(Game).Assembly.Location, typeof(BridgeSession).Assembly.Location,
+                        Directory.GetFiles(bundle, "*.dll").Where(IsRuntimeAssembly).ToArray()),
+                    IosImportAudio.ConvertMusic, ".m4a", () => StagedGame.OpenLegacy(support), selectedXap,
                     () => BeginInvokeOnMainThread(() => ShowStatus("Preparing ilomilo…")));
-                var upgrades = EnhancedTextures.Inspect(documents, support, game.Payload, XapContent.ConvertDonorMusic,
-                    XapContent.ConvertDonorEffect);
-                if (game.FirstImport)
-                    upgrades.ImportPending();
+                if (selectedXap is not null)
+                    packages.ClearXap();
+                var donor = useSelection ? packages.SelectedDonor : null;
+                var upgrades = EnhancedTextures.Inspect(documents, support, game.Payload, IosImportAudio.ConvertDonorMusic,
+                    IosImportAudio.ConvertDonorEffect, donor);
+                if ((game.FirstImport || donor is not null) && upgrades.ImportPending() && donor is not null)
+                    packages.ClearDonor();
                 return (game, upgrades);
             }).ConfigureAwait(false);
         }
         catch (Exception error)
         {
-            BeginInvokeOnMainThread(() => ReportStartupError(error, logPath,
-                () => BeginPreparation(documents, support, bundle, logPath)));
+            BeginInvokeOnMainThread(() => ShowImportError(error, documents, support, bundle, logPath));
             return;
         }
 
         BeginInvokeOnMainThread(() => WhenActive(() =>
         {
-            startupStatus?.Show(null, null);
+            startupStatus?.Show(null);
 
             void Continue()
             {
@@ -78,12 +91,74 @@ public sealed class AppDelegate : UIApplicationDelegate
                     Start();
             }
 
-            if (!prepared.FirstImport && textures.PendingCount > 0)
+            if (textures.PendingCount > 0)
                 PromptToImportTextures(GetStartupStatus(), textures, Continue);
             else
                 Continue();
         }));
     }
+
+    private void ShowImportOptions(string message, string documents, string support, string bundle, string logPath)
+    {
+        var packages = new StartupPackages(support, Path.Combine(bundle, "Preparation"));
+        ShowStatus(packages.DescribeSelections(message, selectedDonorName),
+            ("Choose XAP", () => PickPackage(true, documents, support, bundle, logPath)),
+            ("Choose Textures", () => PickPackage(false, documents, support, bundle, logPath)),
+            ("Rescan Documents", () => BeginPreparation(documents, support, bundle, logPath)),
+            ("Begin Import", packages.SelectedXap is null ? null :
+                () => BeginPreparation(documents, support, bundle, logPath, useSelection: true)));
+    }
+
+    private void ShowImportError(Exception error, string documents, string support, string bundle, string logPath)
+    {
+        LogStartupError(error, logPath);
+        var message = error is FileNotFoundException or InvalidDataException ? error.Message :
+            "ilomilo could not read or prepare the selected assets. See game.log in the app’s Documents.";
+        ShowImportOptions(message, documents, support, bundle, logPath);
+    }
+
+    private void PickPackage(bool isXap, string documents, string support, string bundle, string logPath)
+    {
+        // Extensionless Xbox packages may have no registered type in Files.
+        var picker = new UIDocumentPickerViewController([UTType.Data], asCopy: true);
+        picker.DidPickDocumentAtUrls += (_, args) =>
+        {
+            if (args.Urls.FirstOrDefault()?.Path is { } path)
+                _ = SelectPackage(path, isXap, documents, support, bundle, logPath);
+        };
+        GetStartupStatus().PresentViewController(picker, true, null);
+    }
+
+    private async Task SelectPackage(string path, bool isXap, string documents, string support, string bundle, string logPath)
+    {
+        ShowStatus("Checking the selected file…");
+        try
+        {
+            var donorName = await Task.Run(() =>
+            {
+                var packages = new StartupPackages(support, Path.Combine(bundle, "Preparation"));
+                using var source = File.OpenRead(path);
+                if (!isXap)
+                    return packages.CopyDonor(source);
+                packages.CopyXap(source);
+                return null;
+            }).ConfigureAwait(false);
+            BeginInvokeOnMainThread(() =>
+            {
+                selectedDonorName = donorName ?? selectedDonorName;
+                ShowImportOptions(StartupPackages.ManualSetup, documents, support, bundle, logPath);
+            });
+        }
+        catch (Exception error)
+        {
+            BeginInvokeOnMainThread(() => ShowImportError(error, documents, support, bundle, logPath));
+        }
+    }
+
+    private static bool IsRuntimeAssembly(string path) => Path.GetFileName(path) is
+        "mscorlib.dll" or "netstandard.dll" or "System.dll" ||
+        Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) ||
+        Path.GetFileName(path).StartsWith("Microsoft.", StringComparison.Ordinal);
 
     private void PromptToImportTextures(UIViewController controller, EnhancedTextures textures, Action continueStartup)
     {
@@ -118,7 +193,7 @@ public sealed class AppDelegate : UIApplicationDelegate
         var imported = await Task.Run(textures.ImportPending).ConfigureAwait(false);
         BeginInvokeOnMainThread(() => WhenActive(() =>
         {
-            startupStatus?.Show(null, null);
+            startupStatus?.Show(null);
             if (imported)
             {
                 continueStartup();
@@ -156,7 +231,7 @@ public sealed class AppDelegate : UIApplicationDelegate
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                File.AppendAllText(logPath, error + Environment.NewLine);
+                LogStartupError(error, logPath);
                 controller.DismissViewController(false, () =>
                 {
                     var failure = UIAlertController.Create("Couldn’t delete the XAP",
@@ -226,19 +301,22 @@ public sealed class AppDelegate : UIApplicationDelegate
             DisposeAccelerometer();
             session?.Dispose();
             session = null;
-            ReportStartupError(error, logPath);
+            LogStartupError(error, logPath);
+            ShowStatus("The original game could not start. See game.log in the app’s Documents.");
         }
     }
 
-    private void ReportStartupError(Exception error, string logPath, Action? retry = null)
+    private static void LogStartupError(Exception error, string logPath)
     {
-        File.AppendAllText(logPath, error + Environment.NewLine);
-        var message = retry is null
-            ? "The original game could not start. See game.log in the app’s Documents."
-            : error is FileNotFoundException or InvalidDataException
-                ? error.Message
-                : "ilomilo could not prepare the XAP. See game.log in the app’s Documents.";
-        ShowStatus(message, retry);
+        try
+        {
+            File.AppendAllText(logPath, error + Environment.NewLine);
+        }
+        catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(error);
+            Console.Error.WriteLine(logError);
+        }
     }
 
     public override void OnActivated(UIApplication application)
@@ -330,7 +408,8 @@ public sealed class AppDelegate : UIApplicationDelegate
         accelerometer = null;
     }
 
-    private void ShowStatus(string message, Action? retry = null) => GetStartupStatus().Show(message, retry);
+    private void ShowStatus(string message, params (string Title, Action? Run)[] actions) =>
+        GetStartupStatus().Show(message, actions);
 
     private StartupStatus GetStartupStatus()
     {
@@ -348,32 +427,21 @@ public sealed class AppDelegate : UIApplicationDelegate
     private sealed class StartupStatus : UIViewController
     {
         private readonly UILabel label = new() { Lines = 0, TextAlignment = UITextAlignment.Center };
-        private readonly UIButton retryButton = UIButton.FromType(UIButtonType.System);
-        private Action? retry;
+        private readonly UIStackView buttons = new() { Spacing = 16, Distribution = UIStackViewDistribution.FillEqually };
 
         public override void ViewDidLoad()
         {
             base.ViewDidLoad();
             var view = View!;
             view.BackgroundColor = UIColor.SystemBackground;
-            retryButton.Hidden = retry is null;
-            retryButton.SetTitle("Retry", UIControlState.Normal);
-            retryButton.TouchUpInside += (_, _) =>
-            {
-                var attempt = retry;
-                retry = null;
-                attempt?.Invoke();
-            };
-
             var stack = new UIStackView
             {
                 Axis = UILayoutConstraintAxis.Vertical,
-                Alignment = UIStackViewAlignment.Center,
                 Spacing = 16,
                 TranslatesAutoresizingMaskIntoConstraints = false
             };
             stack.AddArrangedSubview(label);
-            stack.AddArrangedSubview(retryButton);
+            stack.AddArrangedSubview(buttons);
             view.AddSubview(stack);
             var area = view.SafeAreaLayoutGuide;
             NSLayoutConstraint.ActivateConstraints([
@@ -383,11 +451,25 @@ public sealed class AppDelegate : UIApplicationDelegate
             ]);
         }
 
-        public void Show(string? message, Action? retryAction)
+        public void Show(string? message, params (string Title, Action? Run)[] actions)
         {
             label.Text = message;
-            retry = retryAction;
-            retryButton.Hidden = retryAction is null;
+            foreach (var button in buttons.ArrangedSubviews)
+            {
+                buttons.RemoveArrangedSubview(button);
+                button.RemoveFromSuperview();
+                button.Dispose();
+            }
+            foreach (var (title, run) in actions)
+            {
+                var button = UIButton.FromType(UIButtonType.System);
+                button.SetTitle(title, UIControlState.Normal);
+                button.Enabled = run is not null;
+                if (run is not null)
+                    button.TouchUpInside += (_, _) => run();
+                buttons.AddArrangedSubview(button);
+            }
+            buttons.Hidden = actions.Length == 0;
         }
     }
 }

@@ -1,4 +1,6 @@
+using System.Reflection;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.Hardware;
 using Android.OS;
@@ -8,16 +10,19 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Port.Bridge;
 using Port.Host;
+using Port.Prepare;
 
 namespace Port.AndroidPlayer;
 
-[Activity(Label = "ilomilo", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
+[Activity(MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.KeyboardHidden |
         ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize |
         ConfigChanges.Density | ConfigChanges.UiMode,
     ScreenOrientation = ScreenOrientation.SensorLandscape)]
 public sealed class MainActivity : AndroidGameActivity
 {
+    private const int PickXap = 101;
+    private const int PickDonor = 102;
     private OriginalGameSession? session;
     private AndroidMusic? music;
     private AndroidAccelerometer? accelerometer;
@@ -25,6 +30,12 @@ public sealed class MainActivity : AndroidGameActivity
     private bool focused;
     private bool active;
     private bool loopStarted;
+    private Action? startWhenActive;
+    private bool preparing;
+    private int pickerRequest;
+    private string importMessage = StartupPackages.MissingXap;
+    private string? selectedDonorName;
+    private AndroidImport importer = null!;
 
     protected override void OnCreate(Bundle? state)
     {
@@ -34,23 +45,215 @@ public sealed class MainActivity : AndroidGameActivity
         AutoPauseAndResumeMediaPlayer = false;
         Resumed += ActivityResumed;
         Paused += ActivityPaused;
-        StartGame();
+        var files = FilesDir!.AbsolutePath;
+        var documents = GetExternalFilesDir(Android.OS.Environment.DirectoryDocuments)?.AbsolutePath ??
+            Path.Combine(files, "Documents");
+        importer = new AndroidImport(Assets!, files, documents);
+        pickerRequest = state?.GetInt(nameof(pickerRequest)) ?? 0;
+        if (pickerRequest == 0)
+            _ = PrepareGame();
+        else
+            ShowStatus("Waiting for the selected file…");
     }
 
-    private void StartGame()
+    private async Task SelectPackage(Android.Net.Uri selection, bool isXap)
     {
-        if (session is not null)
+        if (preparing)
             return;
+        preparing = true;
+        ShowStatus("Checking the selected file…");
+        try
+        {
+            var donorName = await Task.Run(() => importer.StageSelection(
+                () => ContentResolver!.OpenInputStream(selection) ??
+                    throw new IOException("The selected file could not be opened."), isXap));
+            selectedDonorName = donorName ?? selectedDonorName;
+            if (!IsFinishing && !IsDestroyed)
+                ShowImportOptions(StartupPackages.ManualSetup);
+        }
+        catch (Exception error)
+        {
+            if (!IsFinishing && !IsDestroyed)
+                ReportImportError(error);
+        }
+        finally
+        {
+            preparing = false;
+        }
+    }
+
+    private async Task PrepareGame(bool useSelection = false)
+    {
+        if (session is not null || preparing || pickerRequest != 0)
+            return;
+        preparing = true;
+        ShowStatus(useSelection ? "Preparing ilomilo…" : "Checking Documents…");
+        try
+        {
+            var (game, upgrades) = await Task.Run(() => importer.Prepare(useSelection,
+                message => RunOnUiThread(() =>
+                {
+                    if (!IsFinishing && !IsDestroyed)
+                        ShowStatus(message);
+                })));
+            if (IsFinishing || IsDestroyed)
+                return;
+
+            void Continue() => FinishImport(game, upgrades);
+            if (upgrades.PendingTextureCount > 0)
+                PromptForTextures(upgrades, Continue);
+            else
+                Continue();
+        }
+        catch (Exception error)
+        {
+            if (IsFinishing || IsDestroyed)
+                return;
+            ReportImportError(error);
+        }
+        finally
+        {
+            preparing = false;
+        }
+    }
+
+    private void ReportImportError(Exception error)
+    {
+        LogStartupError(error, Path.Combine(FilesDir!.AbsolutePath, "game.log"));
+        ShowImportOptions(error is FileNotFoundException or InvalidDataException ? error.Message :
+            "ilomilo could not read or prepare these files. See game.log in the app’s storage.");
+    }
+
+    private void ShowImportOptions(string message)
+    {
+        importMessage = message;
+        var packages = importer.Packages;
+        ShowStatus(packages.DescribeSelections(message, selectedDonorName),
+            ("Choose XAP", () => PickPackage(PickXap)),
+            ("Choose Textures", () => PickPackage(PickDonor)),
+            ("Rescan Documents", () => _ = PrepareGame()),
+            ("Begin Import", packages.SelectedXap is null ? null : () => _ = PrepareGame(useSelection: true)));
+    }
+
+    private void PickPackage(int request)
+    {
+        if (pickerRequest != 0)
+            return;
+        using var intent = new Intent(Intent.ActionOpenDocument);
+        intent.AddCategory(Intent.CategoryOpenable);
+        // Xbox packages can be extensionless. Both actions validate the selected file by its contents.
+        intent.SetType("*/*");
+        pickerRequest = request;
+        try
+        {
+#pragma warning disable CA1422, CS0618 // Receive document results through the existing AndroidGameActivity.
+            StartActivityForResult(intent, request);
+#pragma warning restore CA1422, CS0618
+        }
+        catch (ActivityNotFoundException)
+        {
+            pickerRequest = 0;
+            ShowImportOptions("A system file picker is unavailable. Add the packages to the app’s Documents folder, " +
+                "then choose Rescan Documents.");
+        }
+    }
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        outState.PutInt(nameof(pickerRequest), pickerRequest);
+        base.OnSaveInstanceState(outState);
+    }
+
+#pragma warning disable CA1422, CS0618
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode is not (PickXap or PickDonor))
+            return;
+        pickerRequest = 0;
+        if (resultCode == Result.Ok && data?.Data is { } uri)
+            _ = SelectPackage(uri, requestCode == PickXap);
+        else
+            ShowImportOptions(importMessage);
+    }
+#pragma warning restore CA1422, CS0618
+
+    private void PromptForTextures(EnhancedTextures upgrades, Action continueStartup)
+    {
+        using var prompt = new AlertDialog.Builder(this);
+        prompt.SetTitle("Import enhanced textures?");
+        prompt.SetMessage($"{upgrades.PendingSources} can upgrade {upgrades.PendingTextureCount} textures.");
+        prompt.SetNegativeButton("Not Now", (_, _) => continueStartup());
+        prompt.SetPositiveButton("Import", (_, _) => _ = ImportTextures(upgrades, continueStartup));
+        prompt.SetCancelable(false);
+        prompt.Show();
+    }
+
+    private async Task ImportTextures(EnhancedTextures upgrades, Action continueStartup)
+    {
+        ShowStatus("Importing enhanced textures…");
+        var imported = await Task.Run(upgrades.ImportPending);
+        if (IsFinishing || IsDestroyed)
+            return;
+        if (imported)
+            continueStartup();
+        else
+            ShowImportFailure("Couldn’t finish the texture import",
+                "ilomilo can start with the textures already installed.", continueStartup);
+    }
+
+    private void FinishImport(StagedGame game, EnhancedTextures upgrades)
+    {
+        if (game.Xap is not { } xap)
+        {
+            StartGame(game, upgrades);
+            return;
+        }
+        using var prompt = new AlertDialog.Builder(this);
+        prompt.SetTitle("Delete the imported XAP?");
+        prompt.SetMessage($"You can delete {Path.GetFileName(xap.Path)} from the app’s Documents folder.");
+        prompt.SetNegativeButton("Keep XAP", (_, _) => StartGame(game, upgrades));
+        prompt.SetPositiveButton("Delete XAP", (_, _) =>
+        {
+            try
+            {
+                xap.Delete();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                LogStartupError(error, Path.Combine(FilesDir!.AbsolutePath, "game.log"));
+                ShowImportFailure("Couldn’t delete the XAP", "You can remove it later from the Documents folder.",
+                    () => StartGame(game, upgrades));
+                return;
+            }
+            StartGame(game, upgrades);
+        });
+        prompt.SetCancelable(false);
+        prompt.Show();
+    }
+
+    private void ShowImportFailure(string title, string message, Action continueStartup)
+    {
+        using var prompt = new AlertDialog.Builder(this);
+        prompt.SetTitle(title);
+        prompt.SetMessage(message);
+        prompt.SetPositiveButton("Continue", (_, _) => continueStartup());
+        prompt.SetCancelable(false);
+        prompt.Show();
+    }
+
+    private void StartGame(StagedGame prepared, EnhancedTextures upgrades)
+    {
+        if (!resumed || !focused)
+        {
+            startWhenActive = () => StartGame(prepared, upgrades);
+            return;
+        }
 
         var files = FilesDir!.AbsolutePath;
         var log = Path.Combine(files, "game.log");
         try
         {
-            if (!StagedPayload.TryOpen(files, out var payload, out var fingerprint, out var message))
-            {
-                ShowRetry(message);
-                return;
-            }
             var features = PackageManager!;
             var emulatedTouch = features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureFaketouch) &&
                 !features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureTouchscreen);
@@ -58,21 +261,27 @@ public sealed class MainActivity : AndroidGameActivity
                 GetSystemService(SensorService) is SensorManager sensors &&
                 sensors.GetDefaultSensor(SensorType.Accelerometer) is { } sensor)
                 accelerometer = new(sensors, sensor);
-            session = new(payload, log, Path.Combine(files, "Saves"),
+            session = new(prepared.Payload, log, Path.Combine(files, "Saves"),
                 probeOutput: File.Exists(Path.Combine(files, "ProbePresentation")) ? Path.Combine(files, "presentation") : null,
                 traceTouches: File.Exists(Path.Combine(files, "ProbeTouch")),
                 readAccelerometer: accelerometer is { } motion ? motion.Read : null, readSafeArea: ReadSafeArea,
-                enableEmulatedTouch: emulatedTouch);
-            session.Record($"Android payload {fingerprint}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
+                enhancedContent: upgrades.Content, enableEmulatedTouch: emulatedTouch);
+            session.Record($"Android source: {prepared.Source}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
+            foreach (var diagnostic in upgrades.Diagnostics)
+                session.Record(diagnostic);
             var graphics = session.Game.Services.GetService<IGraphicsDeviceManager>() as GraphicsDeviceManager
                 ?? throw new InvalidOperationException("The prepared game did not create a graphics device manager.");
             graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
             var view = session.Game.Services.GetService<View>() as MonoGameAndroidGameView
                 ?? throw new InvalidOperationException("MonoGame did not create an Android view.");
             SetContentView(view);
-            // Retry can attach a new view after the Android activity has already resumed.
-            if (resumed)
-                view.Resume();
+            // MonoGame's platform was created after the activity's Resume event.
+            var platform = typeof(Game).GetField("Platform", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.GetValue(session.Game) ?? throw new InvalidOperationException("MonoGame did not create an Android platform.");
+            var isActive = platform.GetType().GetProperty(nameof(Game.IsActive))
+                ?? throw new MissingMemberException(platform.GetType().FullName, nameof(Game.IsActive));
+            isActive.SetValue(platform, true);
+            view.Resume();
             session.Record("Starting the MonoGame loop.");
             session.Run();
             session.Record("Started the MonoGame loop.");
@@ -95,21 +304,41 @@ public sealed class MainActivity : AndroidGameActivity
         session = null;
         active = false;
         loopStarted = false;
-        Android.Util.Log.Error("PortAndroidPlayer", error.ToString());
-        File.AppendAllText(log, error + System.Environment.NewLine);
-        ShowRetry("ilomilo could not start. See game.log in the app’s storage.");
+        LogStartupError(error, log);
+        ShowStatus("ilomilo could not start. See game.log in the app’s storage.", ("Retry", () => _ = PrepareGame()));
     }
 
-    private void ShowRetry(string message)
+    private static void LogStartupError(Exception error, string log)
+    {
+        Android.Util.Log.Error("PortAndroidPlayer", error.ToString());
+        try
+        {
+            File.AppendAllText(log, error + System.Environment.NewLine);
+        }
+        catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
+        {
+            Android.Util.Log.Error("PortAndroidPlayer", logError.ToString());
+        }
+    }
+
+    private void ShowStatus(string message, params (string Title, Action? Run)[] actions)
     {
         var status = new LinearLayout(this) { Orientation = Orientation.Vertical };
         status.SetGravity(GravityFlags.Center);
         status.SetPadding(24, 24, 24, 24);
-        status.AddView(new TextView(this) { Text = message });
-        var retry = new Button(this) { Text = "Retry" };
-        retry.Click += (_, _) => StartGame();
-        status.AddView(retry);
-        SetContentView(status);
+        status.AddView(new TextView(this) { Text = message, Gravity = GravityFlags.Center });
+        var buttons = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        foreach (var (title, run) in actions)
+        {
+            var button = new Button(this) { Text = title, Enabled = run is not null };
+            if (run is not null)
+                button.Click += (_, _) => run();
+            buttons.AddView(button, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        }
+        status.AddView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var scroll = new ScrollView(this) { FillViewport = true };
+        scroll.AddView(status);
+        SetContentView(scroll);
     }
 
     private void ActivityResumed(object? sender, EventArgs args)
@@ -146,6 +375,12 @@ public sealed class MainActivity : AndroidGameActivity
     private void UpdateActivation()
     {
         var shouldActivate = resumed && focused;
+        if (shouldActivate && startWhenActive is { } start)
+        {
+            startWhenActive = null;
+            start();
+            return;
+        }
         if (session is null || !loopStarted || shouldActivate == active)
             return;
         active = shouldActivate;
@@ -200,6 +435,7 @@ public sealed class MainActivity : AndroidGameActivity
         Resumed -= ActivityResumed;
         Paused -= ActivityPaused;
         resumed = false;
+        startWhenActive = null;
         UpdateActivation();
         music?.Dispose();
         music = null;

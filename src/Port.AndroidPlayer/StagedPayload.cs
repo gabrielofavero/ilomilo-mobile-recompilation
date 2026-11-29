@@ -2,13 +2,12 @@ namespace Port.AndroidPlayer;
 
 internal static class StagedPayload
 {
-    public static bool TryOpen(string files, out string directory, out string fingerprint, out string message)
+    public static bool TryOpen(string files, out string directory, out string fingerprint)
     {
         var versions = Path.Combine(files, "GamePayload");
         var marker = Path.Combine(versions, "current");
         directory = string.Empty;
         fingerprint = File.Exists(marker) ? File.ReadAllText(marker).Trim() : string.Empty;
-        message = "Stage the matching Android payload, then tap Retry.";
         if (fingerprint.Length != 64 || !fingerprint.All(char.IsAsciiHexDigitLower))
             return false;
 

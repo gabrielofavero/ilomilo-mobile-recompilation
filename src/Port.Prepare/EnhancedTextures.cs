@@ -39,7 +39,8 @@ public sealed class EnhancedTextures
         .Select(donor => donor.Name));
 
     public static EnhancedTextures Inspect(string documents, string support, string payload,
-        Action<string, string>? convertMusic = null, Action<string, string>? convertEffect = null)
+        Action<string, string>? convertMusic = null, Action<string, string>? convertEffect = null,
+        string? selectedDonor = null)
     {
         var result = new EnhancedTextures(support, payload, convertMusic, convertEffect);
         try
@@ -49,13 +50,21 @@ public sealed class EnhancedTextures
                 .ToDictionary(original => original.Match, original => original.Bytes!);
             result.OpenInstalled(originals);
             result.audio?.Open();
-            result.FindPending(documents, originals);
+            result.FindPending(documents, selectedDonor, originals);
         }
         catch (Exception error) when (IsImportError(error))
         {
             result.diagnostics.Add($"Enhanced texture scan: {error.Message}");
         }
         return result;
+    }
+
+    public static string ValidatePackage(Stream source)
+    {
+        var donor = Donors.SingleOrDefault(candidate => candidate.Length == source.Length);
+        if (donor is null || Hash(source) != donor.Fingerprint)
+            throw new InvalidDataException("Choose a supported ilomilo Plus PC ZIP or Xbox 360 package.");
+        return donor.Name;
     }
 
     public bool ImportPending()
@@ -179,12 +188,14 @@ public sealed class EnhancedTextures
         }
     }
 
-    private void FindPending(string documents, Dictionary<TextureMatch, byte[]> originals)
+    private void FindPending(string documents, string? selectedDonor, Dictionary<TextureMatch, byte[]> originals)
     {
         if (originals.Count == installed.Count && !Donors.Any(donor => audio?.NeedsDonor(donor) == true))
             return;
 
-        var packages = Directory.EnumerateFiles(documents).Order(StringComparer.Ordinal).ToArray();
+        var packages = Directory.EnumerateFiles(documents).Order(StringComparer.Ordinal).ToList();
+        if (selectedDonor is not null)
+            packages.Insert(0, selectedDonor);
         foreach (var donor in Donors)
         {
             var matches = originals.Keys.Where(match => donor.Offers(match) &&

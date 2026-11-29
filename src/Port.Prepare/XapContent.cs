@@ -1,15 +1,14 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 
-namespace Port.IosGame;
+namespace Port.Prepare;
 
-internal static class XapContent
+public static class XapContent
 {
-    internal const string Cubemap = "Content/gfx/textures/skybox/rimlightmap.xnb";
+    public const string Cubemap = "Content/gfx/textures/skybox/rimlightmap.xnb";
     private const string ReaderNamespace = "Microsoft.Xna.Framework.Content.";
 
-    public static void Prepare(Stream source, string payload, Action<string, string> convertMusic)
+    public static void Prepare(Stream source, string payload, Action<string, string> convertMusic, string musicExtension)
     {
         source.Position = 0;
         using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
@@ -33,7 +32,7 @@ internal static class XapContent
         foreach (var sourcePath in music)
         {
             var song = Path.ChangeExtension(sourcePath, ".xnb");
-            var audio = Path.ChangeExtension(sourcePath, ".m4a");
+            var audio = Path.ChangeExtension(sourcePath, musicExtension);
             var rewritten = RewriteSong(File.ReadAllBytes(song), Path.GetFileName(sourcePath), Path.GetFileName(audio));
             convertMusic(sourcePath, audio);
             File.WriteAllBytes(song, rewritten);
@@ -41,40 +40,7 @@ internal static class XapContent
         }
     }
 
-    public static void ConvertMusic(string source, string destination)
-    {
-        var status = ConvertWma(source, destination);
-        if (status != 0 || new FileInfo(destination).Length == 0)
-            throw new InvalidDataException($"Could not convert {Path.GetFileName(source)} to AAC (status {status}).");
-    }
-
-    [DllImport("__Internal", EntryPoint = "ilomilo_convert_wma")]
-    private static extern int ConvertWma([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
-
-    public static void ConvertDonorMusic(string source, string destination)
-    {
-        var status = ConvertDonorWav(source, destination);
-        if (status != 0 || new FileInfo(destination).Length == 0)
-            throw new InvalidDataException($"Could not convert {Path.GetFileName(source)} to Apple Lossless (status {status}).");
-    }
-
-    [DllImport("__Internal", EntryPoint = "ilomilo_convert_donor_wav")]
-    private static extern int ConvertDonorWav([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
-
-    public static void ConvertDonorEffect(string source, string destination)
-    {
-        var status = ConvertEffectWav(source, destination);
-        if (status != 0 || new FileInfo(destination).Length == 0)
-            throw new InvalidDataException($"Could not decode {Path.GetFileName(source)} to PCM (status {status}).");
-    }
-
-    [DllImport("__Internal", EntryPoint = "ilomilo_convert_effect_wav")]
-    private static extern int ConvertEffectWav([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
-
-    internal static byte[] RewriteSong(byte[] data, string originalName, string newName, int? durationMilliseconds = null)
+    public static byte[] RewriteSong(byte[] data, string originalName, string newName, int? durationMilliseconds = null)
     {
         using var reader = new BinaryReader(new MemoryStream(data));
         var readers = ReadHeader(reader, ReaderNamespace + "SongReader");

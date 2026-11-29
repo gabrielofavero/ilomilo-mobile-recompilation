@@ -5,7 +5,7 @@
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ApplicationId>org.ilomilo.recompilation</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
-    <ApplicationVersion>12</ApplicationVersion>
+    <ApplicationVersion>16</ApplicationVersion>
     <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>
@@ -17,10 +17,36 @@
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
     <AndroidSdkBuildToolsVersion>36.1.0</AndroidSdkBuildToolsVersion>
+    <IlomiloAndroidAudioAbi Condition="'$(RuntimeIdentifier)' == 'android-arm64'">arm64-v8a</IlomiloAndroidAudioAbi>
+    <IlomiloAndroidAudioAbi Condition="'$(RuntimeIdentifier)' == 'android-x64'">x86_64</IlomiloAndroidAudioAbi>
+    <IlomiloAndroidAudioDir>$(MSBuildProjectDirectory)/../../out/android-wma/$(RuntimeIdentifier)</IlomiloAndroidAudioDir>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Port.AndroidBridge/Port.AndroidBridge.csproj" AdditionalProperties="Configuration=Release" />
+    <ProjectReference Include="../Port.Prepare/Port.Prepare.csproj" />
+    <AndroidAsset Include="../../config/supported-versions.json" Link="Preparation/supported-versions.json" />
+    <AndroidAsset Include="../../patches/ilomilo-wp-1.2.0.0.json" Link="Preparation/ilomilo-wp-1.2.0.0.json" />
+    <AndroidNativeLibrary Include="$(IlomiloAndroidAudioDir)/$(IlomiloAndroidAudioAbi)/libIlomiloWma.so"
+                          Abi="$(IlomiloAndroidAudioAbi)" />
+    <AndroidAsset Include="$(IlomiloAndroidAudioDir)/ffmpeg-8.0.1/COPYING.LGPLv2.1" Link="Licenses/FFmpeg.txt" />
     <Compile Include="../Port.Content/*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Port.Host/*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
+  <Target Name="RequireIlomiloAndroidAudio" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(IlomiloAndroidAudioDir)/$(IlomiloAndroidAudioAbi)/libIlomiloWma.so')"
+           Text="Build the ilomilo audio decoder first with bash src/Port.AndroidPlayer/Native/build-wma.sh $(RuntimeIdentifier)." />
+  </Target>
+  <Target Name="IncludeIlomiloImportAbi" BeforeTargets="_ComputeAndroidAssetsPaths"
+          DependsOnTargets="ResolveReferences;ResolveRuntimePackAssets">
+    <!-- Assembly.Location can be empty with the Android assembly store. Include file-backed copies for Cecil. -->
+    <ItemGroup>
+      <_IlomiloImportAbi Include="@(RuntimePackAsset)"
+                         Condition="'%(RuntimePackAsset.Extension)' == '.dll' And '%(RuntimePackAsset.Culture)' == ''" />
+      <_IlomiloImportAbi Include="@(ReferenceCopyLocalPaths)"
+                         Condition="'%(ReferenceCopyLocalPaths.Filename)' == 'Port.Bridge' And '%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+      <_IlomiloImportAbi Include="@(ReferencePath)"
+                         Condition="'%(ReferencePath.Filename)' == 'MonoGame.Framework' And '%(ReferencePath.Extension)' == '.dll'" />
+      <AndroidAsset Include="@(_IlomiloImportAbi)" Link="Preparation/Abi/%(Filename)%(Extension)" />
+    </ItemGroup>
+  </Target>
 </Project>

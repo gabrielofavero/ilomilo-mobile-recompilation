@@ -4,6 +4,14 @@ The `Port.AndroidPlayer` activity opens a locally prepared payload through the s
 
 ## Build and stage
 
+Build 13 and later require the WMA decoder for the selected RID. Set `ANDROID_NDK_HOME` to the Android NDK directory and run the following from the repository root in Bash with GNU Make. The script verifies the FFmpeg source archive and writes the shared library under `out/android-wma/<rid>/`. Use the same RID for the decoder and APK. [FFmpeg source releases](https://ffmpeg.org/releases/) · [Android NDK toolchain](https://developer.android.com/ndk/guides/other_build_systems)
+
+```sh
+mkdir -p out/deps/cache
+curl -fL https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz -o out/deps/cache/ffmpeg-8.0.1.tar.xz
+bash src/Port.AndroidPlayer/Native/build-wma.sh android-x64
+```
+
 Use the pinned Android SDK and debug keystore from the smoke host guide. Build each target into its normal SDK output path. [Android smoke build setup](../foundation/smoke-hosts.md#android-smoke-hosts)
 
 ```powershell
@@ -13,6 +21,16 @@ dotnet build src/Port.AndroidPlayer -c Debug -r $rid -p:RestoreLockedMode=true "
 ```
 
 The SDK resolves the CoreCLR runtime pack for the selected RID. Build 8 used the same runtime through an explicit build option.
+
+## First-launch import
+
+When the app cannot find a playable XAP, tap **Choose XAP** and select the verified ilomilo v1.2.0.0 XAP. **Choose Textures** accepts the ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package. Starting with build 15, you can select these files in either order and start the import with **Begin Import**. The XAP import converts the 12 original WMA tracks to PCM WAV. Android imports textures from the optional packages.
+
+To use the directory scan, put the XAP and any texture packages directly in `Android/data/org.ilomilo.recompilation/files/Documents/` and tap **Rescan Documents**. A Documents XAP offers **Keep XAP** and **Delete XAP** after import. A file selected through the picker stays in its original location. Further launches load the installed payload and textures from app storage.
+
+Build 16 applies the same four main-menu patches to on-device imports as developer-staged Android payloads. They remove the X icon and suppress the quit action, confirmation, and Back shortcut. Imports created by earlier builds require a fresh XAP import to apply these patches.
+
+## Developer payload staging
 
 Prepare the matching RID and convert its content as described in the preparation guide. Build a fresh gameplay archive from that preparation so it includes the current main-menu patches. The APK and private payload are separate files. [Android preparation](../foundation/preparation.md#android)
 
@@ -54,7 +72,7 @@ adb -s "$serial" shell "echo $sha | run-as $app sh -c 'cat > $root/current.tmp'"
 adb -s "$serial" shell run-as "$app" mv "$root/current.tmp" "$root/current"
 ```
 
-Open **ilomilo**. The Retry button rechecks staging if the app was launched before the payload was available. Use Stage 12's build and game log to diagnose startup. Saves live in `files/Saves/`, so staging a replacement only switches the selected payload. App updates with the same package ID and signing key keep both directories.
+Open **ilomilo**. If the app was opened before the payload was staged, tap **Rescan Documents** in build 13 or **Retry** in build 12. Saves live in `files/Saves/`. App updates with the same package ID and signing key retain the saves and payload.
 
 ```sh
 adb -s "$serial" shell run-as "$app" cat files/game.log

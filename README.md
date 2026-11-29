@@ -43,7 +43,7 @@ No original game assets or code are included in this project. As with most respe
 
 ## Project status and future support
 
-The iOS port is complete. Android is next, followed by Quest 2/3. Use Issues to report bugs. [Platform plans](docs/plans/README.md)
+The iOS port is complete. Android is in Stage 11 after passing the emulator and Quest flat-panel smoke tests. The standalone Quest VR port follows. Use Issues to report bugs. [Platform plans](docs/plans/README.md)
 
 ## Was AI used?
 

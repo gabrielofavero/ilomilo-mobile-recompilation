@@ -17,6 +17,8 @@ from prepare_game import CATALOG, PRIVATE, digest, file_tree, load, private_dire
 
 SONG = "Microsoft.Xna.Framework.Content.SongReader"
 CUBE = "Content/gfx/textures/skybox/rimlightmap.xnb"
+MOBILE_GLES_TARGETS = ("ios", "android-x64", "android-arm64")
+CONVERTED_MUSIC = {"desktopgl": "ogg", **dict.fromkeys(MOBILE_GLES_TARGETS, "m4a")}
 FORMATS = {
     "wav": ("PCM signed 16-bit", ("-c:a", "pcm_s16le")),
     "m4a": ("AAC-LC in MP4", ("-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-movflags", "+faststart")),
@@ -146,11 +148,11 @@ def prepare(xap, prepared, requested, ffmpeg):
         platform = inputs["platform"]
         if inputs["xapSha256"] != digest(xap) or receipt["abiStatus"] != "verified":
             raise ValueError("Use a verified assembly preparation for this exact XAP")
-        if platform not in ("desktopgl", "ios"):
+        if platform not in CONVERTED_MUSIC:
             raise ValueError(f"Unsupported content destination: {platform}")
         verify_version(prepared, inputs)
 
-        codec = {"desktopgl": "ogg", "ios": "m4a"}[platform] if requested == "converted" else requested
+        codec = CONVERTED_MUSIC[platform] if requested == "converted" else requested
         version = subprocess.check_output([str(ffmpeg), "-version"], text=True).splitlines()[0] if ffmpeg else None
         identity = {
             "schemaVersion": 1, "platform": platform, "xapSha256": inputs["xapSha256"],
@@ -179,7 +181,7 @@ def prepare(xap, prepared, requested, ffmpeg):
                     shutil.copyfile(prepared / relative, target)
             conversions = [] if codec == "original" else convert_songs(archive, payload, codec, ffmpeg)
             textures = []
-            if platform == "ios" and codec != "original":
+            if platform in MOBILE_GLES_TARGETS and codec != "original":
                 cube = payload / CUBE
                 converted = convert_cube(cube.read_bytes())
                 textures.append({"path": CUBE, "inputSha256": sha(archive.read(CUBE)),
@@ -197,7 +199,7 @@ def main():
     parser.add_argument("--prepared", type=Path, required=True, help="Version directory from prepare-game")
     parser.add_argument("--music", choices=("original", "converted", "wav"), default="converted")
     parser.add_argument("--ffmpeg", type=Path, help="Local FFmpeg executable for conversion")
-    parser.add_argument("--probe-zip", type=Path, help="Private ZIP to replace for iOS development staging")
+    parser.add_argument("--probe-zip", type=Path, help="Private ZIP to replace for development staging")
     args = parser.parse_args()
     if args.music != "original" and args.ffmpeg is None:
         parser.error("--ffmpeg is required for music conversion")

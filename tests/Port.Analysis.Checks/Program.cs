@@ -6,6 +6,9 @@ var temp = Directory.CreateTempSubdirectory("ilomilo-abi-");
 try
 {
     var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+    var trustedAssemblies = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
+    var runtimeAssemblies = trustedAssemblies.Split(Path.PathSeparator)
+        .Where(path => Path.GetDirectoryName(path) == runtime).Distinct();
     var desktop = Path.Combine(temp.FullName, "desktop.dll");
     var mobile = Path.Combine(temp.FullName, "mobile.dll");
     var consumer = Path.Combine(temp.FullName, "consumer.dll");
@@ -17,7 +20,7 @@ try
 
     AbiIssue[] Audit(string assemblyPath)
     {
-        using var catalog = new AssemblyCatalog(Directory.GetFiles(runtime, "*.dll"));
+        using var catalog = new AssemblyCatalog(runtimeAssemblies);
         catalog.Read(assemblyPath);
         catalog.Read(wrongScope);
         var validator = new AbiValidator(catalog);

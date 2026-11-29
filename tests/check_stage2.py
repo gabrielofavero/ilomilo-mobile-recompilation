@@ -11,12 +11,12 @@ from prepare_game import CATALOG, PRIVATE, ROOT, digest, file_tree, load, prepar
 import prepare_game as preparation
 
 
-def check(xap):
+def check(xap, platforms):
     before = digest(xap), xap.stat().st_mtime_ns
     version = next(v for v in load(CATALOG)["versions"] if v["xapSha256"] == before[0])
     original = PRIVATE / "original-xap" / version["xapSha256"]
     published = {}
-    for platform in ("desktopgl", "ios"):
+    for platform in platforms:
         target = prepare(xap, platform, fresh=True)
         receipt = load(target / "receipt.json")
         tracked = file_tree(target)
@@ -29,8 +29,9 @@ def check(xap):
             "skip-main-menu-exit-confirmation", "skip-main-menu-back-exit",
         }
         applied_exit_patches = [site["rule"] for site in report["appliedPatches"] if site["rule"] in exit_patches]
-        assert sorted(applied_exit_patches) == (sorted(exit_patches) if platform == "ios" else [])
-        assert len(report["appliedPatches"]) == 61 + len(applied_exit_patches)
+        assert sorted(applied_exit_patches) == ([] if platform == "desktopgl" else sorted(exit_patches))
+        assert len(report["appliedPatches"]) == 62 + len(applied_exit_patches)
+        assert sum(site["rule"] == "make-merged-vertices-opaque" for site in report["appliedPatches"]) == 1
         assert sum(site["rule"] == "draw-splash-sprite" for site in report["appliedPatches"]) == 1
         assert sum(site["rule"] == "expand-orthographic-camera" for site in report["appliedPatches"]) == 3
         assert sum(site["rule"] == "offset-ui-clip" for site in report["appliedPatches"]) == 1
@@ -69,6 +70,7 @@ def check(xap):
 
     with tempfile.TemporaryDirectory() as temp:
         private_directory = preparation.private_directory
+        guard_platform = platforms[0]
 
         def test_directory(base, *parts):
             if base == ROOT / "generated":
@@ -79,14 +81,16 @@ def check(xap):
             preparation, "private_directory", test_directory
         ):
             try:
-                prepare(xap, "desktopgl", fresh=True)
+                prepare(xap, guard_platform, fresh=True)
             except ValueError as error:
                 assert "1 unexplained" in str(error)
             else:
                 raise AssertionError("Unexpected ABI diagnostics must block publication")
-        assert len(list((Path(temp) / "abi/desktopgl").glob("*.json"))) == 1
+        assert len(list((Path(temp) / "abi" / guard_platform).glob("*.json"))) == 1
 
-        check_call_guards(Path(temp), original / "files", version, next(iter(published)))
+        desktop = next((target for target in published if target.parent.name == "desktopgl"), None)
+        if desktop is not None:
+            check_call_guards(Path(temp), original / "files", version, desktop)
 
         modified = Path(temp) / "modified.xap"
         modified.write_bytes(xap.read_bytes() + b"fixture")
@@ -102,7 +106,7 @@ def check(xap):
     for path, expected in (version["assemblies"] | version["satelliteAssemblies"]).items():
         assert digest(original / "files" / path) == expected
     assert (digest(xap), xap.stat().st_mtime_ns) == before
-    print("Preparation and guarded call integration passed for DesktopGL and iOS.")
+    print(f"Preparation and guarded call integration passed for {', '.join(platforms)}.")
 
 
 def check_call_guards(root, original, version, desktop):
@@ -141,4 +145,7 @@ def check_call_guards(root, original, version, desktop):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--xap", type=Path, default=ROOT / "game/ilomilo v1.2.0.0.xap")
-    check(parser.parse_args().xap)
+    parser.add_argument("--platform", action="append", choices=("desktopgl", "ios", "android-arm64", "android-x64"),
+                        help="Verify an installed preparation target. Defaults to DesktopGL and iOS.")
+    args = parser.parse_args()
+    check(args.xap, args.platform or ("desktopgl", "ios"))

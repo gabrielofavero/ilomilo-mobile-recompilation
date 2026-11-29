@@ -18,5 +18,29 @@
     "packageLock": "src/Port.IosGame/packages.lock.json",
     "bridgeProject": "src/Port.IosBridge/Port.IosBridge.csproj",
     "bridgeFramework": "net10.0-ios26.0"
+  },
+  "android-arm64": {
+    "frameworkPackage": "monogame.framework.android/3.8.6.1/lib/net8.0-android34.0/MonoGame.Framework.dll",
+    "frameworkSha256": "f3c944f1caec4cc339c1bedf48e9ed95cc770f8c119ec4a9dd0e2df8dd303e40",
+    "runtimeDirectories": [
+      "packs/Microsoft.NETCore.App.Runtime.Mono.android-arm64/10.0.10/runtimes/android-arm64/lib/net10.0",
+      "packs/Microsoft.NETCore.App.Runtime.Mono.android-arm64/10.0.10/runtimes/android-arm64/native/System.Private.CoreLib.dll",
+      "packs/Microsoft.Android.Runtime.36.android/36.1.2/runtimes/android/lib/net10.0"
+    ],
+    "packageLock": "src/Port.AndroidGame/packages.lock.json",
+    "bridgeProject": "src/Port.AndroidBridge/Port.AndroidBridge.csproj",
+    "bridgeFramework": "net10.0-android36.0"
+  },
+  "android-x64": {
+    "frameworkPackage": "monogame.framework.android/3.8.6.1/lib/net8.0-android34.0/MonoGame.Framework.dll",
+    "frameworkSha256": "f3c944f1caec4cc339c1bedf48e9ed95cc770f8c119ec4a9dd0e2df8dd303e40",
+    "runtimeDirectories": [
+      "packs/Microsoft.NETCore.App.Runtime.Mono.android-x64/10.0.10/runtimes/android-x64/lib/net10.0",
+      "packs/Microsoft.NETCore.App.Runtime.Mono.android-x64/10.0.10/runtimes/android-x64/native/System.Private.CoreLib.dll",
+      "packs/Microsoft.Android.Runtime.36.android/36.1.2/runtimes/android/lib/net10.0"
+    ],
+    "packageLock": "src/Port.AndroidGame/packages.emulator.lock.json",
+    "bridgeProject": "src/Port.AndroidBridge/Port.AndroidBridge.csproj",
+    "bridgeFramework": "net10.0-android36.0"
   }
 }

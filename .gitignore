@@ -1,15 +1,50 @@
 # User-supplied inputs and locally derived game material.
-*.xap
+*.[xX][aA][pP]
+*.[xX][nN][bB]
+*.[xX][eE][xX]
+*.[xX][wW][bB]
+*.[xX][sS][bB]
+*.[xX][gG][sS]
+*.[dD][dD][sS]
+*.[tT][gG][aA]
+*.[wW][mM][aA]
+*.[xX][mM][aA]
+*.[iI][lL]
 /game/*
 !/game/README.md
 /private/
 /generated/
 /out/
 /installer/out/
+decompiled/
+disassembly/
+extracted/
+**/[gG][fF][xX]/[tT][eE][xX][tT][uU][rR][eE][sS]/
+
+# Assemblies, packages and archives can include the original game or payload.
+*.[dD][lL][lL]
+*.[eE][xX][eE]
+*.[pP][dD][bB]
+*.[wW][iI][nN][mM][dD]
+*.[xX][cC][pP]
+*.[aA][pP][pP][xX]
+*.[aA][pP][pP][xX][bB][uU][nN][dD][lL][eE]
+*.[mM][sS][iI][xX]
+*.[mM][sS][iI][xX][bB][uU][nN][dD][lL][eE]
+*.[aA][pP][kK]
+*.[aA][aA][bB]
+*.[iI][pP][aA]
+*.[zZ][iI][pP]
+*.7[zZ]
+*.[rR][aA][rR]
+*.[tT][aA][rR]
+*.[tT][aA][rR].[gG][zZ]
+*.[tT][aA][rR].[xX][zZ]
 
 # Build products and local tooling state.
 **/bin/
 **/obj/
+*.proj.Backup.tmp
 __pycache__/
 .vs/
 .idea/

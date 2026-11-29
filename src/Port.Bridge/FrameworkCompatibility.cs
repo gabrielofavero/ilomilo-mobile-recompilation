@@ -112,6 +112,12 @@ public static class FrameworkCompatibility
     private static Matrix WorldView(Effect effect, Matrix view) =>
         BridgeSession.Current.OverrideView?.Invoke(effect, view) ?? view;
 
+    public static void FinishOpaqueVertexColor(ref Color color, byte blue)
+    {
+        color.B = blue;
+        color.A = byte.MaxValue;
+    }
+
     public static int OpenOriginalSave(string filename, bool read, out Stream? stream)
     {
         if (filename is not ("profile.imp" or "savegame.ims"))

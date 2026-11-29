@@ -21,7 +21,7 @@ public sealed record PatchSite(string Patch, int Offset);
 public sealed record DrawHookPatch(int ReturnOffset);
 public sealed record BranchPatch(string Id, int Offset, int TargetOffset, string Reason);
 public sealed record MethodPatch(int Token, string Method, string IlSha256, PatchSite[] Sites, DrawHookPatch? DrawHook,
-    string? StorageHook, BranchPatch? IosBranch);
+    string? StorageHook, BranchPatch? MobileBranch);
 public sealed record FieldAccessPatch(int Token, string Field);
 public sealed record FriendAssemblyPatch(string Name, string Reason, FieldAccessPatch[] Fields);
 public sealed record AssemblyPatch(string Path, string Sha256, MethodPatch[] Methods, FriendAssemblyPatch? Friend);
@@ -101,7 +101,7 @@ internal sealed class GuardedCallPatches(PatchPlan plan, AssemblyDefinition brid
                 ApplyDrawHook(module, method, draw);
             if (patch.StorageHook is { } storage)
                 ApplyStorageHook(module, method, storage);
-            if (platform == "ios" && patch.IosBranch is { } branch)
+            if (platform is ("ios" or "android-arm64" or "android-x64") && patch.MobileBranch is { } branch)
             {
                 var start = method.Body.Instructions.SingleOrDefault(i => i.Offset == branch.Offset);
                 var target = method.Body.Instructions.SingleOrDefault(i => i.Offset == branch.TargetOffset);

@@ -132,6 +132,10 @@ static void CheckGraphicsAdapters()
     FrameworkCompatibility.TransformMatrix(ref matrix, ref rotation, out matrix);
     Require(Vector3.Distance(Vector3.Transform(Vector3.UnitX, matrix), new Vector3(0, 4, 5)) < 0.00001f,
         "The quaternion rotation must follow the input transform and support aliased output");
+    var bakedColor = new Color(36, 84, 0, 0);
+    FrameworkCompatibility.FinishOpaqueVertexColor(ref bakedColor, 128);
+    Require(bakedColor == new Color(36, 84, 128, 255),
+        "Baked level vertices must keep their lighting colors and have opaque alpha");
     RequireThrows<NullReferenceException>(() => FrameworkCompatibility.BeginSprites(null!));
     RequireThrows<NullReferenceException>(() => FrameworkCompatibility.BeginSprites(null!, default, null));
 }

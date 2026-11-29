@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>org.ilomilo.recompilation</ApplicationId>
+    <ApplicationTitle>ilomilo</ApplicationTitle>
+    <ApplicationVersion>12</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <UseMonoRuntime>false</UseMonoRuntime>
+    <UseInterpreter>false</UseInterpreter>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
+    <AndroidSdkBuildToolsVersion>36.1.0</AndroidSdkBuildToolsVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Port.AndroidBridge/Port.AndroidBridge.csproj" AdditionalProperties="Configuration=Release" />
+    <Compile Include="../Port.Content/*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../Port.Host/*.cs" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

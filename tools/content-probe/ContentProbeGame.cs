@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -22,6 +23,7 @@ internal sealed class ContentProbeGame : Game
     private readonly List<AssetResult> results = [];
     private readonly List<PlaybackResult> playback = [];
     private readonly List<object> interruptions = [];
+    private readonly ConcurrentQueue<(string State, DateTimeOffset Time)> pendingInterruptions = new();
     private string[] assets = [];
     private string[] sidecars = [];
     private string[] songs = [];
@@ -57,8 +59,9 @@ internal sealed class ContentProbeGame : Game
     }
 
     public event Action? Completed;
-    private bool CheckMusicPlayback => OperatingSystem.IsIOS();
+    private bool CheckMusicPlayback => OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
     public bool Passed => finished && error is null && results.Count == 497 && results.All(result => result.Error is null) &&
+        results.Count(result => result.Type == typeof(SoundEffect).FullName) == 60 &&
         (!CheckMusicPlayback || (playback.Count == 12 && playback.All(track => track.Error is null))) && scene?.Evidence is not null;
 
     protected override void LoadContent()
@@ -80,6 +83,8 @@ internal sealed class ContentProbeGame : Game
 
     protected override void Update(GameTime gameTime)
     {
+        while (pendingInterruptions.TryDequeue(out var interruption))
+            RecordInterruption(interruption.State, interruption.Time);
         peakWorkingSet = Math.Max(peakWorkingSet, Environment.WorkingSet);
         peakManagedBytes = Math.Max(peakManagedBytes, GC.GetTotalMemory(forceFullCollection: false));
         if (finished)
@@ -254,11 +259,15 @@ internal sealed class ContentProbeGame : Game
             GameMedia.Resume();
     }
 
-    public void RecordInterruption(string state)
+    public void QueueInterruption(string state) => pendingInterruptions.Enqueue((state, DateTimeOffset.UtcNow));
+
+    public void RecordInterruption(string state) => RecordInterruption(state, DateTimeOffset.UtcNow);
+
+    private void RecordInterruption(string state, DateTimeOffset time)
     {
         interruptions.Add(new { State = state, MediaState = GameMedia.State.ToString(),
             PlaybackSeconds = replay is null ? (double?)null : GameMedia.PlayPosition.TotalSeconds,
-            Time = DateTimeOffset.UtcNow });
+            Time = time, SampleTime = DateTimeOffset.UtcNow });
         WriteReport();
     }
 

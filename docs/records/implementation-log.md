@@ -6,7 +6,7 @@ Created the MonoGame mobile implementation plan, documentation indexes, folder o
 
 Inspected the local XAP read-only and recorded its package and assembly fingerprints in the plan. The original package remains at its existing root path. No game code was extracted or changed, and no executable projects or build commands were added.
 
-At the time of this scaffold, implementation and device validation had not started. Stage 0 was the next task and now lives in the iOS plan. [Stage 0](../plans/done/2026-11-19-ios-port.md#stage-0-establish-evidence-and-supported-input)
+At the time of this scaffold, implementation and device validation had not started. Stage 0 was the next task and now lives in the iOS plan. [Stage 0](../plans/finished/2026-11-19-ios-port.md#stage-0-establish-evidence-and-supported-input)
 
 ## 2026-11-21 Stage 0 — supported input and evidence
 
@@ -116,6 +116,68 @@ Locked DesktopGL and iOS preparation and all 22 Python tests passed. Bridge chec
 
 ## 2026-11-28 iOS port closeout
 
-The maintainer accepted the port based on stable gameplay, good performance, and good thermals. The plan closed with the local build, Sideloadly, and Files-based XAP workflow documented. The plan preserves the scope of the physical-device and Simulator results. [iOS port closeout](../plans/done/2026-11-19-ios-port.md)
+The maintainer accepted the port based on stable gameplay, good performance, and good thermals. The plan closed with the local build, Sideloadly, and Files-based XAP workflow documented. The plan preserves the scope of the physical-device and Simulator results. [iOS port closeout](../plans/finished/2026-11-19-ios-port.md)
 
 The existing local IPA was build 24 (`0.1.0`, `org.ilomilo.recompilation`). ZIP integrity and bundle metadata checks passed. The archive includes the FFmpeg license. A filename scan found zero XAPs, staged payloads, original game assemblies, or signing files. Its SHA-256 is `5bb7901202afab299f9e10d3fb3c73712584c200ba296f32212955f346e023a8`.
+
+## 2026-11-28 Stage 10 Android smoke builds
+
+The Windows AVD is `Medium_Phone_API_37.0` with an x86_64 image. It is the first runtime target. Meta Quest in flat-panel mode supplies physical ARM64 coverage. The smoke app uses the same Android activity on both targets. [Android validation plan](../plans/in-progress/2026-11-28-android-port.md) · [Smoke host guide](../foundation/smoke-hosts.md#android-smoke-hosts)
+
+Restored .NET SDK 10.0.302's Android workload 36.1.2 in the workspace-local SDK and used Android API 36 revision 2, Build Tools 36.1.0, Platform Tools 37.0.3, and Temurin 21.0.11+10. Locked Debug builds passed with zero warnings and errors for both RIDs. The signed APKs use `org.ilomilo.recompilation.smoke`, version `0.1.0`, build `1`, and target SDK 36. Both passed APK signature and archive checks. Each contains OpenAL and the native libraries for its declared ABI.
+
+| RID | Build SHA-256 |
+| --- | --- |
+| `android-x64` | `1155b0b1b946d54f445d961509f20a435570f401b66b21a0da8927756391e150` |
+| `android-arm64` | `b16b00fd2cc1d06ef7694295f48c6bf46a7187ab3c31ba50778b8b0ce1dcc506` |
+
+The signed APKs are in the SDK's per-RID Debug output folders. Build logs are under `out/smoke/android/`.
+
+### Emulator runtime
+
+The x64 Debug APK passed on `Medium_Phone_API_37.0` with Android 17 (API 37), emulator 37.3.10, WHPX, and the emulator's SwiftShader OpenGL ES 3.0 translator. The streaming APK install timed out. A non-streaming install registered the APK before the initial guest stopped responding to ADB. The successful run restarted the same AVD headless and read-only with `-no-snapshot -gpu swangle -memory 3072 -cores 3`.
+
+The 480×270 render-target capture verifies the checkerboard and skinned mesh. Two display captures confirmed that the mesh pose changed. The app resumed in the same process after Android Home and accepted a tap after returning. The smoke report recorded 187 drawn frames, three simulated taps, four tone requests, and no graphics or audio errors. A separate emulator recording confirmed the checkerboard's touch tint and the 440 Hz tone in its audio track.
+
+The 2400×1080 display capture shows the 1920×1080 smoke scene aligned to the left edge, with the remaining 480 pixels black on the right. Track centering this surface with the Stage 12 screen geometry work. The screenshot, report, logcat, and audiovisual evidence are under `out/smoke/android/android-x64/`.
+
+### Quest runtime
+
+The maintainer confirmed the flat-panel smoke test passed and supplied a headset screenshot showing the checkerboard, skinned mesh, and panel pointer. This closes Stage 10. The headset model, Horizon OS build, and instrumentation report were unavailable in this run.
+
+## 2026-11-28 Stage 11 Android preparation and payload probes
+
+The Android x64 and ARM64 profiles each verified the full ABI with zero diagnostics. Each applies 61 guarded patches and prepares the three game assemblies, five localization satellites, and matching Android bridge. All 497 XNB payloads stayed byte-identical after reader-table retargeting. The separate content preparation preserved the 497-XNB inventory and all 60 sound effect entries, converted 12 songs to AAC-LC, and converted the cubemap to RGBA8. FFprobe verified all 12 tracks, and the converted track hashes matched across the two profiles. [Android preparation](../foundation/preparation.md#android)
+
+Both locked Debug APKs passed signature, manifest, native ABI, and archive checks. The packages contain the authored fixture and the same Android bridge bytes used for static verification. Both use `org.ilomilo.recompilation.payloadprobe`, version `0.1.0`, build `1`. Build and package records are under `out/android-stage11/`. [Android payload probe](../runtime/android-payload-probe.md)
+
+| RID | Probe APK SHA-256 |
+| --- | --- |
+| `android-x64` | `59c7b4917b5ede8a937e3a7df8eb962f66c99f52d862502364300fc49b792429` |
+| `android-arm64` | `58cb4b60f695a80cf8f44a0b728dfb8a35b015a257d4b95970f68f1b3fb4880d` |
+
+All 22 Python tests and the authored ABI metadata checks passed on Windows. The authored fixture returned 42 on the x64 emulator and Quest 3. Both Debug probes verified all eight staged assembly hashes and resolved 317 types and five satellites on relaunch. The original level reader activated against its prepared target on both. These runs used the Mono interpreter. XNB deserialization, audio playback, and lifecycle checks remain open. [Runtime validation](../runtime/android-payload-probe.md#runtime-validation)
+
+## 2026-11-28 Stage 11 Android content and audio probe
+
+The signed Debug build 4 was installed on the x64 emulator and Quest 3. Both targets received all 925 private files and verified the eight assembly and 12 song hashes. Both reached MonoGame startup and produced no first frame or runtime report. Stage 11 remains open for the XNB, rendering, audio, and lifecycle checks. [Build 4 validation](../runtime/android-content-probe.md#build-4-validation)
+
+## 2026-11-29 Stage 12 Android gameplay host
+
+The Android gameplay APK uses the shared presentation, touch mapping, lifecycle and save code. The local staging flow publishes the prepared payload separately from saves. Both private archives matched their 925-file preparation receipts. The x64 emulator independently verified all 925 staged files and displayed the Retry screen when the payload was absent. DesktopGL bridge checks and the game runner build passed.
+
+On the emulator, build 6 reached the MonoGame loop and timed out before drawing. The Java debugger sampled the main thread inside MonoGame's Android resume callback. The emulator still launches the Stage 10 smoke APK. Level completion, persistence during gameplay, and the Quest run remain open. [Emulator bring-up](../runtime/android-game.md#emulator-bring-up)
+
+Build 6 also opened the verified ARM64 payload on Quest 3. The maintainer saw a blank panel. The app log shows the MonoGame loop started, and Horizon OS reported a pause and destroy timeout when closing the panel. [Quest 3 bring-up](../runtime/android-game.md#quest-3-bring-up)
+
+The maintainer reproduced the blank panel on Quest build 6. Diagnostic build 8 used CoreCLR on the emulator and drew the Southend Interactive startup screen after several minutes. It continued loading game assets after the initial ADB timeout. The ARM64 version passed package validation and installed on Quest with all 925 staged files verified. [Android bring-up](../runtime/android-game.md#emulator-bring-up)
+
+The maintainer reached the menu on Quest build 8 and found that pointer presses did not activate its controls. The Quest reports Android emulated touch, while the original engine enabled touch input only when MonoGame detected a physical touchscreen. Build 9 enables the existing touch path for devices that report emulated touch and makes CoreCLR the default for the Android gameplay APK. [Quest bring-up](../runtime/android-game.md#quest-3-bring-up)
+
+The maintainer confirmed controller input worked in build 9 and reported a failed in-game exit followed by a failed launch. Build 10's Android payload uses the existing iOS patches to remove the Exit icon and its legacy quit actions. [Quest bring-up](../runtime/android-game.md#quest-3-bring-up)
+
+Installed build 10 on Quest and verified all 925 files. The previous launch log showed the original engine rejected a second instance in the retained Android process before it created a graphics device manager. Build 11 keeps a single launcher task and ends the process after the panel finishes and the host completes teardown. [Quest bring-up](../runtime/android-game.md#quest-3-bring-up)
+
+The build 11 install interrupted a build 10 level load. Android recorded the process exit as `PACKAGE UPDATED`. The next user run loaded the level in build 11, accepted controller input and committed the profile. The user reported black puzzle cubes. The level mesh merger populated only RGB in its vertex colors. Build 12 writes opaque alpha in the same guarded call and adds a foreground accelerometer listener for Android devices that advertise the sensor. The existing iOS host uses Core Motion and the shared Windows Phone motion bridge. [Quest bring-up](../runtime/android-game.md#quest-3-bring-up)
+
+Build 12 reached the first level on the Android emulator after a clean boot and showed textures on the puzzle cubes. The emulator sensor service confirmed the game's listener, and changing simulated acceleration moved the in-game camera. The shared bridge tests passed. Physical iPhone tilt and Quest rendering for this build remain open. [Emulator bring-up](../runtime/android-game.md#emulator-bring-up)

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>org.ilomilo.recompilation.payloadprobe</ApplicationId>
+    <ApplicationTitle>ilomilo payload probe</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidSdkBuildToolsVersion>36.1.0</AndroidSdkBuildToolsVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Port.AndroidBridge/Port.AndroidBridge.csproj" AdditionalProperties="Configuration=Release" />
+    <ProjectReference Include="../Port.IlFixture/Port.IlFixture.csproj" ReferenceOutputAssembly="false" />
+    <AndroidAsset Include="../Port.IlFixture/bin/$(Configuration)/net10.0/Port.IlFixture.dll" Link="Port.IlFixture.dll" />
+    <Compile Include="../PayloadProbeChecks.cs" Link="PayloadProbeChecks.cs" />
+    <Compile Include="../../src/Port.Host/PreparedAssemblies.cs" Link="PreparedAssemblies.cs" />
+  </ItemGroup>
+</Project>

@@ -15,6 +15,7 @@ internal sealed class OriginalGameSession : IDisposable
     private readonly EventHandler<EventArgs>? originalMediaStateChanged;
     private readonly EventHandler<EventArgs>? originalActiveSongChanged;
     private GraphicsDevice? graphicsDevice;
+    private IGraphicsDeviceService? androidGraphics;
     private bool musicSuspended;
     private bool disposed;
 
@@ -22,14 +23,18 @@ internal sealed class OriginalGameSession : IDisposable
         string? probeOutput = null, bool traceTouches = false,
         Func<(double X, double Y, double Z)?>? readAccelerometer = null,
         Func<Game, Viewport, Rectangle>? readSafeArea = null,
-        IReadOnlyDictionary<string, byte[]>? enhancedContent = null)
+        IReadOnlyDictionary<string, byte[]>? enhancedContent = null,
+        bool enableEmulatedTouch = false)
     {
         payload = Path.GetFullPath(payload);
         var contentRoot = Path.Combine(payload, "Content");
         var assemblies = new PreparedAssemblies(payload);
         OriginalLevelReader.Register(assemblies.Engine, assemblies.Skinning);
-        if (OperatingSystem.IsIOS())
+        var scaleToDisplay = OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+        if (scaleToDisplay)
             ReadableBufferReaders.Register();
+        if (OperatingSystem.IsAndroid())
+            AndroidFileSongReader.Register();
         var entry = assemblies.Entry.GetType("WPGame.Game1", throwOnError: true)!;
         var engine = entry.BaseType!;
         var logField = engine.GetField("a2", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
@@ -38,7 +43,6 @@ internal sealed class OriginalGameSession : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(logPath))!);
         Directory.CreateDirectory(savePath);
         gameLog = new GameLog(logPath) { AutoFlush = true };
-        var scaleToDisplay = OperatingSystem.IsIOS();
         var screen = scaleToDisplay ? engine.GetField("ao", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingFieldException(engine.FullName, "ao") : null;
         const BindingFlags staticGameMembers = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
@@ -81,6 +85,14 @@ internal sealed class OriginalGameSession : IDisposable
         {
             logField.SetValue(null, gameLog);
             game = (Game)(Activator.CreateInstance(entry) ?? throw new InvalidOperationException("Game construction failed."));
+            if (enableEmulatedTouch)
+            {
+                // The engine's Initialize method enables touch only if MonoGame detects a touchscreen.
+                var touchMode = engine.GetField("ay", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?? throw new MissingFieldException(engine.FullName, "ay");
+                touchMode.SetValue(game, true);
+                gameLog.WriteLine("Enabled game touch controls for emulated touch.");
+            }
             var oldContent = game.Content;
             game.Content = new ExactContentManager(game.Services, contentRoot, enhancedContent, "Content/", LogOverride);
             oldContent.Dispose();
@@ -135,6 +147,12 @@ internal sealed class OriginalGameSession : IDisposable
 
     public void Run()
     {
+        if (OperatingSystem.IsAndroid())
+        {
+            androidGraphics = Game.Services.GetService<IGraphicsDeviceService>();
+            if (androidGraphics is not null)
+                androidGraphics.DeviceReset += OnGraphicsReset;
+        }
         Game.Run();
         if (OperatingSystem.IsIOS())
         {
@@ -201,10 +219,12 @@ internal sealed class OriginalGameSession : IDisposable
         finally
         {
             ReleaseMediaHandlers();
-            if (OperatingSystem.IsIOS())
+            if (OperatingSystem.IsIOS() || OperatingSystem.IsAndroid())
                 Game.Window.OrientationChanged -= OnOrientationChanged;
             if (graphicsDevice is not null)
                 graphicsDevice.DeviceReset -= OnGraphicsReset;
+            if (androidGraphics is not null)
+                androidGraphics.DeviceReset -= OnGraphicsReset;
             presentation?.Dispose();
             Game.Dispose();
             bridge.Dispose();

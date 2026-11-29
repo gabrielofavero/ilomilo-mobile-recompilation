@@ -17,6 +17,22 @@ prepare-game -Platform ios -XapPath 'game/ilomilo v1.2.0.0.xap'
 
 The default input resolves from the workspace. The command prints the prepared directory and ABI status. Add `--fresh` or `-Fresh` to rewrite from the verified snapshot and compare every output with an existing version.
 
+## Android
+
+Use the local SDK with Android workload 36.1.2 and its platform and JDK paths. Restore the Android smoke project's lock for each target before preparing. Each preparation uses the exact Mono runtime pack for its RID and builds the shared bridge against MonoGame Android. [Android smoke toolchain](smoke-hosts.md#android-smoke-hosts)
+
+```powershell
+$env:AndroidSdkDirectory = Join-Path $env:LOCALAPPDATA 'Android/Sdk'
+$env:JavaSdkDirectory = $env:JAVA_HOME
+dotnet restore src/Port.AndroidGame -r android-x64 -p:RestoreLockedMode=true
+dotnet restore src/Port.AndroidGame -r android-arm64 -p:RestoreLockedMode=true
+. ./dev.ps1
+prepare-game -Platform android-x64
+prepare-game -Platform android-arm64
+```
+
+To prepare local content for the Android targets, run `tools/content-prepare/prepare.py` with `--prepared` set to the per-RID version directory and `--ffmpeg` set to your FFmpeg executable. The converted profile uses AAC-LC in M4A for the 12 songs and the shared RGBA8 cubemap conversion. [Android supported media formats](https://developer.android.com/media/platform/supported-formats) · [Android payload probe](../runtime/android-payload-probe.md)
+
 ## Private versions
 
 The shared archive verifier checks the exact XAP fingerprint, path spelling, entry types, expansion totals, and the SHA-256 fingerprints of all eight assemblies. It detects case and Unicode collisions at each path segment. Extraction checks each file's length and CRC and publishes the snapshot to `private/original-xap/<xap-sha256>/`. The tool reads and verifies existing snapshots by receipt.

@@ -21,6 +21,7 @@
     <ProjectReference Include="../../src/Port.Prepare/Port.Prepare.csproj" />
     <BundleResource Include="../../config/supported-versions.json" Link="Preparation/supported-versions.json" />
     <BundleResource Include="../../patches/ilomilo-wp-1.2.0.0.json" Link="Preparation/ilomilo-wp-1.2.0.0.json" />
+    <Compile Include="../PayloadProbeChecks.cs" Link="PayloadProbeChecks.cs" />
     <Compile Include="../../src/Port.Host/PreparedAssemblies.cs" Link="PreparedAssemblies.cs" />
   </ItemGroup>
 </Project>

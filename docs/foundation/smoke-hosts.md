@@ -44,23 +44,42 @@ dotnet run --project src/Port.Smoke -c Release --no-build -- \
 
 The bounded run exits with code 1 if the rendering or audio checks fail. Omit `--frames` for interactive testing. Click or press Space to replay the tone, and press Escape to quit.
 
-## Android ARM64
+## Android smoke hosts
 
-Install the pinned SDK packages from Google and the JDK from Microsoft. Set `ANDROID_SDK_ROOT` to the SDK root and `JAVA_HOME` to the JDK home directory. On macOS the JDK home ends in `Contents/Home`. [Android SDK packages](https://developer.android.com/tools/sdkmanager) · [Microsoft OpenJDK downloads](https://learn.microsoft.com/en-us/java/openjdk/download)
+Use `android-x64` for the Windows PC's x86_64 AVD and `android-arm64` for the Quest flat Android panel. The current AVD is `Medium_Phone_API_37.0`; its image ABI is x86_64. Verify the running target's ABI and API before installation. The compile SDK remains API 36. [Android Emulator acceleration](https://developer.android.com/studio/run/emulator-acceleration) · [Meta Horizon OS Android apps](https://developers.meta.com/vr/documentation/android-apps/horizon-os-apps/)
 
-```sh
-mkdir -p out/smoke/android
-dotnet build src/Port.AndroidGame -c Debug -p:RestoreLockedMode=true \
-  -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:JavaSdkDirectory="$JAVA_HOME" \
-  -p:_ApkDebugKeyStore="$PWD/out/smoke/android/debug.keystore"
+Run the build from the repository root after restoring the Android workload above. On Windows, use the same dotnet executable for the workload install and build, including when using a workspace-local SDK. Use the same debug keystore for both RIDs. This PowerShell example uses the standard Android Studio SDK location and a JDK selected by `JAVA_HOME`.
+
+```powershell
+$androidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk'
+$smokeOut = New-Item -ItemType Directory -Force 'out/smoke/android'
+$debugKey = Join-Path $smokeOut.FullName 'debug.keystore'
+dotnet build src/Port.AndroidGame -c Debug -r android-x64 -p:RestoreLockedMode=true `
+  "-p:AndroidSdkDirectory=$androidSdk" "-p:JavaSdkDirectory=$env:JAVA_HOME" "-p:_ApkDebugKeyStore=$debugKey"
+dotnet build src/Port.AndroidGame -c Debug -r android-arm64 -p:RestoreLockedMode=true `
+  "-p:AndroidSdkDirectory=$androidSdk" "-p:JavaSdkDirectory=$env:JAVA_HOME" "-p:_ApkDebugKeyStore=$debugKey"
 ```
 
-With an authorized physical ARM64 device connected, install the signed Debug APK and launch **ilomilo smoke**. The Debug build permits `run-as` to retrieve the evidence. Confirm the two shapes, listen for the tone, and tap the screen.
+Each build replaces `org.ilomilo.recompilation.smoke-Signed.apk` in `src/Port.AndroidGame/bin/Debug/net10.0-android36.0/<rid>/`. Verify the signature with SDK Build Tools `apksigner verify` and inspect the APK's native libraries for the target ABI, including `libopenal.so`.
+
+After obtaining permission to run the smoke app, use `adb devices -l` and select the exact serial. For Quest, enable developer mode, connect a USB data cable, and accept the USB debugging prompt in the headset. The commands below use a POSIX shell with the SDK's `platform-tools` on `PATH`. Set `rid=android-arm64` for Quest, or use `android-x64` for the emulator. [Meta sideload setup](https://developers.meta.com/vr/essentials/quick-start/)
 
 ```sh
-adb -d install -r src/Port.AndroidGame/bin/Debug/net10.0-android36.0/android-arm64/org.ilomilo.recompilation.smoke-Signed.apk
-adb -d exec-out run-as org.ilomilo.recompilation.smoke cat files/smoke-report.json > out/smoke/android/smoke-report.json
-adb -d exec-out run-as org.ilomilo.recompilation.smoke cat files/smoke.png > out/smoke/android/smoke.png
+serial=SERIAL_FROM_ADB
+rid=android-x64
+app=org.ilomilo.recompilation.smoke
+evidence="out/smoke/android/$rid"
+mkdir -p "$evidence"
+adb -s "$serial" shell getprop ro.product.cpu.abilist
+adb -s "$serial" shell getprop ro.build.version.sdk
+adb -s "$serial" install -r "src/Port.AndroidGame/bin/Debug/net10.0-android36.0/$rid/$app-Signed.apk"
+```
+
+Open **ilomilo smoke**. Confirm both shapes, the startup tone, and a flash and tone after simulated touch or a Quest controller pointer press. Background and resume the app and repeat the input check. On Quest, also resize the panel and repeat after headset sleep/wake. The Debug build permits `run-as` to retrieve the evidence. Keep the binary PNG redirection in a shell that preserves bytes.
+
+```sh
+adb -s "$serial" exec-out run-as "$app" cat files/smoke-report.json > "$evidence/smoke-report.json"
+adb -s "$serial" exec-out run-as "$app" cat files/smoke.png > "$evidence/smoke.png"
 ```
 
 ## iOS ARM64

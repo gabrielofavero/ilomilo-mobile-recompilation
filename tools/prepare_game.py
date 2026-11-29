@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a verified local XAP for DesktopGL or iOS without executing game code."""
+"""Prepare a verified local XAP for a destination without executing game code."""
 
 import argparse
 import hashlib
@@ -341,7 +341,7 @@ def prepare_verified(archive, version, platform, fresh):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--xap", type=Path, default=ROOT / "game/ilomilo v1.2.0.0.xap")
-    parser.add_argument("--platform", choices=("desktopgl", "ios"), required=True)
+    parser.add_argument("--platform", choices=load(TARGETS), required=True)
     parser.add_argument("--fresh", action="store_true", help="Rebuild and compare with any existing immutable version")
     args = parser.parse_args()
     try:

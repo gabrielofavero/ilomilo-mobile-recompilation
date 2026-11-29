@@ -11,7 +11,7 @@ function inspect-game {
 function prepare-game {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][ValidateSet('desktopgl', 'ios')][string]$Platform,
+        [Parameter(Mandatory)][ValidateSet('desktopgl', 'ios', 'android-x64', 'android-arm64')][string]$Platform,
         [string]$XapPath = (Join-Path $script:IlomiloPortRoot 'game/ilomilo v1.2.0.0.xap'),
         [switch]$Fresh
     )

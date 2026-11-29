@@ -82,6 +82,14 @@
       "reason": "Read the original XNB data retained on the CPU when the platform cannot read GPU mesh buffers."
     },
     {
+      "id": "make-merged-vertices-opaque",
+      "sourceMethod": "System.Void Microsoft.Xna.Framework.Color::set_B(System.Byte)",
+      "sourceScope": "Microsoft.Xna.Framework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
+      "opcode": "call",
+      "replacement": "System.Void Port.Bridge.FrameworkCompatibility::FinishOpaqueVertexColor(Microsoft.Xna.Framework.Color&,System.Byte)",
+      "reason": "Set the alpha of opaque baked level vertices when the engine writes their final lighting component."
+    },
+    {
       "id": "read-model-indices",
       "sourceMethod": "System.Void Microsoft.Xna.Framework.Graphics.IndexBuffer::GetData<System.UInt16>(!!0[],System.Int32,System.Int32)",
       "sourceScope": "Microsoft.Xna.Framework.Graphics, Version=4.0.0.0, Culture=neutral, PublicKeyToken=842cf8be1de50553",
@@ -334,6 +342,10 @@
               "offset": 617
             },
             {
+              "patch": "make-merged-vertices-opaque",
+              "offset": 920
+            },
+            {
               "patch": "read-model-indices",
               "offset": 990
             }
@@ -511,7 +523,7 @@
           "method": "System.Void a.a.a.w::s(Microsoft.Xna.Framework.Content.ContentManager)",
           "ilSha256": "2bc47069ff2abe3012d5d87da8ec1591539dae6388b99d59b63dde5e13198835",
           "sites": [],
-          "iosBranch": {
+          "mobileBranch": {
             "id": "skip-main-menu-exit-button",
             "offset": 762,
             "targetOffset": 892,
@@ -523,7 +535,7 @@
           "method": "System.Boolean a.a.a.w::t(a.a.d)",
           "ilSha256": "a5640338b1275e3ac3ed7f888e4f6ab1ce827a4c38f539608054e833f2e7f8e5",
           "sites": [],
-          "iosBranch": {
+          "mobileBranch": {
             "id": "skip-main-menu-exit-action",
             "offset": 170,
             "targetOffset": 246,
@@ -535,7 +547,7 @@
           "method": "System.Boolean a.a.a.w::a8(System.Int32,a.a.d)",
           "ilSha256": "a2d8b018cbda29566b21ace2e3adcce78c24d53a962fd58b93ddbfaa8e6a5875",
           "sites": [],
-          "iosBranch": {
+          "mobileBranch": {
             "id": "skip-main-menu-exit-confirmation",
             "offset": 17,
             "targetOffset": 47,
@@ -547,7 +559,7 @@
           "method": "System.Void a.a.a.w::ac()",
           "ilSha256": "73dc33a736118f3399665d6ec9ac682679be2fdf6725ac84f9795ae0e93d2eb2",
           "sites": [],
-          "iosBranch": {
+          "mobileBranch": {
             "id": "skip-main-menu-back-exit",
             "offset": 0,
             "targetOffset": 27,

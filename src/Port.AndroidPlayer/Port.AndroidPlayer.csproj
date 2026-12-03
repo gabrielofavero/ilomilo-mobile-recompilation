@@ -5,8 +5,8 @@
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ApplicationId>org.ilomilo.recompilation</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
-    <ApplicationVersion>16</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>17</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
@@ -14,6 +14,8 @@
     <UseInterpreter>false</UseInterpreter>
     <RunAOTCompilation>false</RunAOTCompilation>
     <PublishTrimmed>false</PublishTrimmed>
+    <!-- Android CoreCLR ReadyToRun requires trimming, which would remove members used by imported game assemblies. -->
+    <PublishReadyToRun>false</PublishReadyToRun>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
     <AndroidSdkBuildToolsVersion>36.1.0</AndroidSdkBuildToolsVersion>

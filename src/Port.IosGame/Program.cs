@@ -21,6 +21,12 @@ public sealed class AppDelegate : UIApplicationDelegate
     private bool active;
     private Action? startWhenActive;
     private StartupStatus? startupStatus;
+    private string documents = null!;
+    private string support = null!;
+    private string bundle = null!;
+    private string configuration = null!;
+    private string logPath = null!;
+    private StartupPackages packages = null!;
     private string? selectedDonorName;
 
     public override UIWindow? Window { get; set; }
@@ -29,32 +35,31 @@ public sealed class AppDelegate : UIApplicationDelegate
 
     public override void FinishedLaunching(UIApplication application)
     {
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var support = NSFileManager.DefaultManager.GetUrls(NSSearchPathDirectory.ApplicationSupportDirectory,
-            NSSearchPathDomain.User)[0].Path!;
-        var bundle = NSBundle.MainBundle.BundlePath;
-        var logPath = Path.Combine(documents, "game.log");
-        BeginPreparation(documents, support, bundle, logPath);
+        var files = NSFileManager.DefaultManager;
+        documents = files.GetUrls(NSSearchPathDirectory.DocumentDirectory, NSSearchPathDomain.User)[0].Path!;
+        support = files.GetUrls(NSSearchPathDirectory.ApplicationSupportDirectory, NSSearchPathDomain.User)[0].Path!;
+        bundle = NSBundle.MainBundle.BundlePath;
+        configuration = Path.Combine(bundle, "Preparation");
+        logPath = Path.Combine(documents, "game.log");
+        packages = new StartupPackages(support, configuration);
+        BeginPreparation();
     }
 
-    private void BeginPreparation(string documents, string support, string bundle, string logPath,
-        bool useSelection = false)
+    private void BeginPreparation(bool useSelection = false)
     {
         ShowStatus(useSelection ? "Preparing ilomilo…" : "Checking Documents…");
-        _ = PrepareAndStart(documents, support, bundle, logPath, useSelection);
+        _ = PrepareAndStart(useSelection);
     }
 
-    private async Task PrepareAndStart(string documents, string support, string bundle, string logPath,
-        bool useSelection)
+    private async Task PrepareAndStart(bool useSelection)
     {
         StagedGame prepared;
         EnhancedTextures textures;
-        var configuration = Path.Combine(bundle, "Preparation");
-        var packages = new StartupPackages(support, configuration);
         try
         {
             (prepared, textures) = await Task.Run(() =>
             {
+                Directory.CreateDirectory(documents);
                 var selectedXap = useSelection ? packages.SelectedXap ??
                     throw new FileNotFoundException("Choose a game XAP before beginning the import.") : null;
                 var game = StagedGame.Open(documents, support, configuration, "ios",
@@ -64,17 +69,22 @@ public sealed class AppDelegate : UIApplicationDelegate
                     () => BeginInvokeOnMainThread(() => ShowStatus("Preparing ilomilo…")));
                 if (selectedXap is not null)
                     packages.ClearXap();
-                var donor = useSelection ? packages.SelectedDonor : null;
+                var donor = packages.SelectedDonor;
+                BeginInvokeOnMainThread(() => ShowStatus("Checking for enhanced content…"));
                 var upgrades = EnhancedTextures.Inspect(documents, support, game.Payload, IosImportAudio.ConvertDonorMusic,
                     IosImportAudio.ConvertDonorEffect, donor);
-                if ((game.FirstImport || donor is not null) && upgrades.ImportPending() && donor is not null)
-                    packages.ClearDonor();
+                if (game.FirstImport || useSelection)
+                {
+                    if (upgrades.PendingCount > 0)
+                        BeginInvokeOnMainThread(() => ShowStatus("Importing enhanced content…"));
+                    ImportUpgrades(upgrades);
+                }
                 return (game, upgrades);
             }).ConfigureAwait(false);
         }
         catch (Exception error)
         {
-            BeginInvokeOnMainThread(() => ShowImportError(error, documents, support, bundle, logPath));
+            BeginInvokeOnMainThread(() => ShowImportError(error));
             return;
         }
 
@@ -84,9 +94,9 @@ public sealed class AppDelegate : UIApplicationDelegate
 
             void Continue()
             {
-                void Start() => WhenActive(() => StartGame(prepared, textures, documents, support, logPath));
+                void Start() => WhenActive(() => StartGame(prepared, textures));
                 if (prepared.Xap is { } xap)
-                    PromptToDeleteXap(GetStartupStatus(), xap, logPath, Start);
+                    PromptToDeleteXap(GetStartupStatus(), xap, Start);
                 else
                     Start();
             }
@@ -98,45 +108,51 @@ public sealed class AppDelegate : UIApplicationDelegate
         }));
     }
 
-    private void ShowImportOptions(string message, string documents, string support, string bundle, string logPath)
+    private void ShowImportOptions(string message)
     {
-        var packages = new StartupPackages(support, Path.Combine(bundle, "Preparation"));
+        if (message == StartupPackages.MissingXap)
+        {
+            message = "Add your ilomilo v1.2.0.0 XAP and optional textures in Files under On My iPhone or On My iPad → ilomilo, " +
+                "or choose them below and tap Begin Import.";
+        }
         ShowStatus(packages.DescribeSelections(message, selectedDonorName),
-            ("Choose XAP", () => PickPackage(true, documents, support, bundle, logPath)),
-            ("Choose Textures", () => PickPackage(false, documents, support, bundle, logPath)),
-            ("Rescan Documents", () => BeginPreparation(documents, support, bundle, logPath)),
-            ("Begin Import", packages.SelectedXap is null ? null :
-                () => BeginPreparation(documents, support, bundle, logPath, useSelection: true)));
+            ("Choose XAP", () => PickPackage(isXap: true)),
+            ("Choose Textures", () => PickPackage(isXap: false)),
+            ("Rescan Documents", () => BeginPreparation()),
+            ("Begin Import", packages.SelectedXap is null ? null : () => BeginPreparation(useSelection: true)));
     }
 
-    private void ShowImportError(Exception error, string documents, string support, string bundle, string logPath)
+    private void ShowImportError(Exception error)
     {
         LogStartupError(error, logPath);
         var message = error is FileNotFoundException or InvalidDataException ? error.Message :
             "ilomilo could not read or prepare the selected assets. See game.log in the app’s Documents.";
-        ShowImportOptions(message, documents, support, bundle, logPath);
+        ShowImportOptions(message);
     }
 
-    private void PickPackage(bool isXap, string documents, string support, string bundle, string logPath)
+    private void PickPackage(bool isXap)
     {
+        var controller = GetStartupStatus();
+        if (controller.PresentedViewController is not null)
+            return;
+
         // Extensionless Xbox packages may have no registered type in Files.
         var picker = new UIDocumentPickerViewController([UTType.Data], asCopy: true);
         picker.DidPickDocumentAtUrls += (_, args) =>
         {
             if (args.Urls.FirstOrDefault()?.Path is { } path)
-                _ = SelectPackage(path, isXap, documents, support, bundle, logPath);
+                _ = SelectPackage(path, isXap);
         };
-        GetStartupStatus().PresentViewController(picker, true, null);
+        controller.PresentViewController(picker, true, null);
     }
 
-    private async Task SelectPackage(string path, bool isXap, string documents, string support, string bundle, string logPath)
+    private async Task SelectPackage(string path, bool isXap)
     {
         ShowStatus("Checking the selected file…");
         try
         {
             var donorName = await Task.Run(() =>
             {
-                var packages = new StartupPackages(support, Path.Combine(bundle, "Preparation"));
                 using var source = File.OpenRead(path);
                 if (!isXap)
                     return packages.CopyDonor(source);
@@ -146,12 +162,12 @@ public sealed class AppDelegate : UIApplicationDelegate
             BeginInvokeOnMainThread(() =>
             {
                 selectedDonorName = donorName ?? selectedDonorName;
-                ShowImportOptions(StartupPackages.ManualSetup, documents, support, bundle, logPath);
+                ShowImportOptions(StartupPackages.ManualSetup);
             });
         }
         catch (Exception error)
         {
-            BeginInvokeOnMainThread(() => ShowImportError(error, documents, support, bundle, logPath));
+            BeginInvokeOnMainThread(() => ShowImportError(error));
         }
     }
 
@@ -162,35 +178,35 @@ public sealed class AppDelegate : UIApplicationDelegate
 
     private void PromptToImportTextures(UIViewController controller, EnhancedTextures textures, Action continueStartup)
     {
-        var count = new List<string>();
-        if (textures.PendingTextureCount > 0)
-            count.Add(textures.PendingTextureCount == 1 ? "1 texture" : $"{textures.PendingTextureCount} textures");
-        if (textures.PendingSongCount > 0)
-            count.Add($"{textures.PendingSongCount} songs");
-        if (textures.PendingEffectCount > 0)
-            count.Add(textures.PendingEffectCount == 1 ? "1 sound effect" : $"{textures.PendingEffectCount} sound effects");
         var title = textures.PendingSongCount + textures.PendingEffectCount > 0 ? "Import enhanced content?" : "Import enhanced textures?";
-        var alert = UIAlertController.Create(title,
-            $"{textures.PendingSources} can upgrade {string.Join(", ", count)} before the game starts.",
-            UIAlertControllerStyle.Alert);
-        void DismissThen(Action action)
-        {
-            if (controller.PresentedViewController is null)
-                WhenActive(action);
-            else
-                controller.DismissViewController(true, () => WhenActive(action));
-        }
-
-        alert.AddAction(UIAlertAction.Create("Not Now", UIAlertActionStyle.Cancel, _ => DismissThen(continueStartup)));
+        var alert = UIAlertController.Create(title, textures.DescribePending(), UIAlertControllerStyle.Alert);
+        alert.AddAction(UIAlertAction.Create("Not Now", UIAlertActionStyle.Cancel,
+            _ => AfterDismissal(controller, continueStartup)));
         alert.AddAction(UIAlertAction.Create("Import", UIAlertActionStyle.Default,
-            action => DismissThen(() => _ = ImportTextures(controller, textures, continueStartup))));
+            action => AfterDismissal(controller, () => _ = ImportTextures(controller, textures, continueStartup))));
         controller.PresentViewController(alert, true, null);
+    }
+
+    private bool ImportUpgrades(EnhancedTextures textures)
+    {
+        if (!textures.ImportPending())
+            return false;
+
+        try
+        {
+            packages.ClearDonor();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            LogStartupError(error, logPath);
+        }
+        return true;
     }
 
     private async Task ImportTextures(UIViewController controller, EnhancedTextures textures, Action continueStartup)
     {
         ShowStatus("Importing enhanced content…");
-        var imported = await Task.Run(textures.ImportPending).ConfigureAwait(false);
+        var imported = await Task.Run(() => ImportUpgrades(textures)).ConfigureAwait(false);
         BeginInvokeOnMainThread(() => WhenActive(() =>
         {
             startupStatus?.Show(null);
@@ -203,9 +219,17 @@ public sealed class AppDelegate : UIApplicationDelegate
             var alert = UIAlertController.Create("Couldn’t finish the enhanced import",
                 "ilomilo can start with the content already installed.", UIAlertControllerStyle.Alert);
             alert.AddAction(UIAlertAction.Create("Continue", UIAlertActionStyle.Default,
-                _ => BeginInvokeOnMainThread(continueStartup)));
+                _ => AfterDismissal(controller, continueStartup)));
             controller.PresentViewController(alert, true, null);
         }));
+    }
+
+    private void AfterDismissal(UIViewController controller, Action action)
+    {
+        if (controller.PresentedViewController is null)
+            WhenActive(action);
+        else
+            controller.DismissViewController(true, () => WhenActive(action));
     }
 
     private void WhenActive(Action action)
@@ -216,13 +240,13 @@ public sealed class AppDelegate : UIApplicationDelegate
             startWhenActive = action;
     }
 
-    private void PromptToDeleteXap(UIViewController controller, ImportedXap xap, string logPath, Action start)
+    private void PromptToDeleteXap(UIViewController controller, ImportedXap xap, Action start)
     {
         var alert = UIAlertController.Create("Delete the imported XAP?",
             $"ilomilo is ready to play. You can delete {Path.GetFileName(xap.Path)} from this app’s Documents.",
             UIAlertControllerStyle.Alert);
         alert.AddAction(UIAlertAction.Create("Keep XAP", UIAlertActionStyle.Cancel,
-            _ => BeginInvokeOnMainThread(start)));
+            _ => AfterDismissal(controller, start)));
         alert.AddAction(UIAlertAction.Create("Delete XAP", UIAlertActionStyle.Destructive, _ =>
         {
             try
@@ -232,22 +256,22 @@ public sealed class AppDelegate : UIApplicationDelegate
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 LogStartupError(error, logPath);
-                controller.DismissViewController(false, () =>
+                AfterDismissal(controller, () =>
                 {
                     var failure = UIAlertController.Create("Couldn’t delete the XAP",
                         "You can remove it later in Files.", UIAlertControllerStyle.Alert);
                     failure.AddAction(UIAlertAction.Create("Continue", UIAlertActionStyle.Default,
-                        _ => BeginInvokeOnMainThread(start)));
+                        _ => AfterDismissal(controller, start)));
                     controller.PresentViewController(failure, true, null);
                 });
                 return;
             }
-            BeginInvokeOnMainThread(start);
+            AfterDismissal(controller, start);
         }));
         controller.PresentViewController(alert, true, null);
     }
 
-    private void StartGame(StagedGame prepared, EnhancedTextures textures, string documents, string support, string logPath)
+    private void StartGame(StagedGame prepared, EnhancedTextures textures)
     {
         try
         {
@@ -261,31 +285,12 @@ public sealed class AppDelegate : UIApplicationDelegate
                 ? Path.Combine(documents, "presentation")
                 : null;
             accelerometer = new CMMotionManager { AccelerometerUpdateInterval = 1.0 / 50 };
-            var overrides = textures.Content.ToDictionary();
-            foreach (var (path, bytes) in textures.SoundEffects)
-                overrides.Add(path, bytes);
-            var songErrors = new List<string>();
-            foreach (var song in textures.ImportedSongs)
-            {
-                var asset = $"Content/audio/{song.Name}.xnb";
-                var original = Path.Combine(prepared.Payload, asset);
-                try
-                {
-                    var media = Path.GetRelativePath(Path.GetDirectoryName(original)!, song.Path);
-                    overrides.Add(asset, XapContent.RewriteSong(File.ReadAllBytes(original), song.Name + ".m4a", media,
-                        song.DurationMilliseconds));
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-                {
-                    songErrors.Add($"Could not select enhanced song {song.Name}: {error.Message}");
-                }
-            }
             session = new(prepared.Payload, logPath, Path.Combine(support, "Saves"), probeOutput: probe,
                 traceTouches: File.Exists(Path.Combine(documents, "ProbeTouch")),
                 readAccelerometer: accelerometer.AccelerometerAvailable ? ReadAccelerometer : null,
-                readSafeArea: ReadSafeArea, enhancedContent: overrides);
+                readSafeArea: ReadSafeArea, enhancedContent: textures.BuildContentOverrides());
             session.Record($"Build {NSBundle.MainBundle.InfoDictionary?["CFBundleVersion"]}, source: {prepared.Source}.");
-            foreach (var diagnostic in textures.Diagnostics.Concat(songErrors))
+            foreach (var diagnostic in textures.Diagnostics)
                 session.Record(diagnostic);
             var graphics = session.Game.Services.GetService<IGraphicsDeviceManager>() as GraphicsDeviceManager
                 ?? throw new InvalidOperationException("The original game did not create a graphics device manager.");
@@ -427,7 +432,8 @@ public sealed class AppDelegate : UIApplicationDelegate
     private sealed class StartupStatus : UIViewController
     {
         private readonly UILabel label = new() { Lines = 0, TextAlignment = UITextAlignment.Center };
-        private readonly UIStackView buttons = new() { Spacing = 16, Distribution = UIStackViewDistribution.FillEqually };
+        private readonly UIStackView chooseButtons = new() { Spacing = 16, Distribution = UIStackViewDistribution.FillEqually };
+        private readonly UIStackView importButtons = new() { Spacing = 16, Distribution = UIStackViewDistribution.FillEqually };
 
         public override void ViewDidLoad()
         {
@@ -441,7 +447,8 @@ public sealed class AppDelegate : UIApplicationDelegate
                 TranslatesAutoresizingMaskIntoConstraints = false
             };
             stack.AddArrangedSubview(label);
-            stack.AddArrangedSubview(buttons);
+            stack.AddArrangedSubview(chooseButtons);
+            stack.AddArrangedSubview(importButtons);
             view.AddSubview(stack);
             var area = view.SafeAreaLayoutGuide;
             NSLayoutConstraint.ActivateConstraints([
@@ -454,9 +461,15 @@ public sealed class AppDelegate : UIApplicationDelegate
         public void Show(string? message, params (string Title, Action? Run)[] actions)
         {
             label.Text = message;
-            foreach (var button in buttons.ArrangedSubviews)
+            ShowButtons(chooseButtons, actions.Take(2));
+            ShowButtons(importButtons, actions.Skip(2));
+        }
+
+        private static void ShowButtons(UIStackView row, IEnumerable<(string Title, Action? Run)> actions)
+        {
+            foreach (var button in row.ArrangedSubviews)
             {
-                buttons.RemoveArrangedSubview(button);
+                row.RemoveArrangedSubview(button);
                 button.RemoveFromSuperview();
                 button.Dispose();
             }
@@ -465,11 +478,12 @@ public sealed class AppDelegate : UIApplicationDelegate
                 var button = UIButton.FromType(UIButtonType.System);
                 button.SetTitle(title, UIControlState.Normal);
                 button.Enabled = run is not null;
+                button.HeightAnchor.ConstraintGreaterThanOrEqualTo(44).Active = true;
                 if (run is not null)
                     button.TouchUpInside += (_, _) => run();
-                buttons.AddArrangedSubview(button);
+                row.AddArrangedSubview(button);
             }
-            buttons.Hidden = actions.Length == 0;
+            row.Hidden = row.ArrangedSubviews.Length == 0;
         }
     }
 }

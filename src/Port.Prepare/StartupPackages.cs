@@ -25,7 +25,8 @@ public sealed class StartupPackages(string support, string configuration)
     public string CopyDonor(Stream source)
     {
         string name = "";
-        CopyVerified(source, selectedDonor, 256 * 1024 * 1024, file => name = EnhancedTextures.ValidatePackage(file));
+        CopyVerified(source, selectedDonor, EnhancedTextureCatalog.MaxPackageBytes,
+            file => name = EnhancedTextures.ValidatePackage(file));
         return name;
     }
 

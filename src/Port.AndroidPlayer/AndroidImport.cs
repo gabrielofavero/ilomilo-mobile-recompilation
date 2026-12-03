@@ -6,6 +6,7 @@ namespace Port.AndroidPlayer;
 
 internal sealed class AndroidImport(AssetManager assets, string files, string documents)
 {
+    private const string MusicExtension = ".wav";
     private static readonly object ImportLock = new();
     private readonly string configuration = Path.Combine(files, "Preparation");
     public StartupPackages Packages { get; } = new(files, Path.Combine(files, "Preparation"));
@@ -41,7 +42,7 @@ internal sealed class AndroidImport(AssetManager assets, string files, string do
         try
         {
             game = StagedGame.Open(documents, files, configuration, "android",
-                () => OpenImportAbi(abi), ConvertMusic, ".wav", OpenStagedPayload, selectedXap,
+                () => OpenImportAbi(abi), ConvertMusic, MusicExtension, OpenStagedPayload, selectedXap,
                 () => status("Preparing ilomilo…"));
         }
         finally
@@ -52,15 +53,34 @@ internal sealed class AndroidImport(AssetManager assets, string files, string do
         if (selectedXap is not null)
             Packages.ClearXap();
 
-        var selectedDonor = useSelection ? Packages.SelectedDonor : null;
-        status("Checking for enhanced textures…");
-        var upgrades = EnhancedTextures.Inspect(documents, files, game.Payload, selectedDonor: selectedDonor);
-        if (game.FirstImport || selectedDonor is not null)
+        status("Checking for enhanced content…");
+        var upgrades = EnhancedTextures.Inspect(documents, files, game.Payload, ConvertDonorAudio,
+            ConvertDonorAudio, Packages.SelectedDonor, MusicExtension);
+        if (game.FirstImport || useSelection)
         {
-            if (upgrades.ImportPending() && selectedDonor is not null)
-                Packages.ClearDonor();
+            if (upgrades.PendingCount > 0)
+                status("Importing enhanced content…");
+            ImportUpgrades(upgrades);
         }
         return (game, upgrades);
+    }
+
+    public bool ImportUpgrades(EnhancedTextures upgrades)
+    {
+        lock (ImportLock)
+        {
+            if (!upgrades.ImportPending())
+                return false;
+            try
+            {
+                Packages.ClearDonor();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Android.Util.Log.Warn("PortAndroidPlayer", error.ToString());
+            }
+            return true;
+        }
     }
 
     private void WriteConfiguration()
@@ -93,14 +113,32 @@ internal sealed class AndroidImport(AssetManager assets, string files, string do
         input.CopyTo(output);
     }
 
-    private static void ConvertMusic(string source, string destination)
+    private static void ConvertMusic(string source, string destination) =>
+        CheckConversion(ConvertWma(source, destination), source, destination);
+
+    private static void ConvertDonorAudio(string source, string destination)
     {
-        var status = ConvertWma(source, destination);
+        try
+        {
+            CheckConversion(ConvertDonorWav(source, destination), source, destination);
+        }
+        catch (EntryPointNotFoundException error)
+        {
+            throw new InvalidDataException("The Android audio decoder needs to be rebuilt for enhanced audio.", error);
+        }
+    }
+
+    private static void CheckConversion(int status, string source, string destination)
+    {
         if (status != 0 || new FileInfo(destination).Length <= 44)
             throw new InvalidDataException($"Could not decode {Path.GetFileName(source)} to PCM (status {status}).");
     }
 
     [DllImport("IlomiloWma", EntryPoint = "ilomilo_convert_wma")]
     private static extern int ConvertWma([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
+
+    [DllImport("IlomiloWma", EntryPoint = "ilomilo_convert_donor_wav")]
+    private static extern int ConvertDonorWav([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 }

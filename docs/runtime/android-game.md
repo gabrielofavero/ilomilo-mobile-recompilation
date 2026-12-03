@@ -24,9 +24,9 @@ The SDK resolves the CoreCLR runtime pack for the selected RID. Build 8 used the
 
 ## First-launch import
 
-When the app cannot find a playable XAP, tap **Choose XAP** and select the verified ilomilo v1.2.0.0 XAP. **Choose Textures** accepts the ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package. Starting with build 15, you can select these files in either order and start the import with **Begin Import**. The XAP import converts the 12 original WMA tracks to PCM WAV. Android imports textures from the optional packages.
+When the app cannot find a playable XAP, tap **Choose XAP** and select the verified ilomilo v1.2.0.0 XAP. **Choose Textures** accepts the ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package. Starting with build 15, you can select these files in either order and start the import with **Begin Import**. Android converts the 12 original WMA tracks and any supported enhanced songs to PCM WAV. The same optional packages can also supply enhanced textures and sound effects.
 
-To use the directory scan, put the XAP and any texture packages directly in `Android/data/org.ilomilo.recompilation/files/Documents/` and tap **Rescan Documents**. A Documents XAP offers **Keep XAP** and **Delete XAP** after import. A file selected through the picker stays in its original location. Further launches load the installed payload and textures from app storage.
+To use the directory scan, put the XAP and any optional packages directly in `Android/data/org.ilomilo.recompilation/files/Documents/` and tap **Rescan Documents**. A Documents XAP offers **Keep XAP** and **Delete XAP** after import. A file selected through the picker stays in its original location. Further launches load installed content from app storage and offer any new enhancements found in Documents.
 
 Build 16 applies the same four main-menu patches to on-device imports as developer-staged Android payloads. They remove the X icon and suppress the quit action, confirmation, and Back shortcut. Imports created by earlier builds require a fresh XAP import to apply these patches.
 

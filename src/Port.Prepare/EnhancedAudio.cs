@@ -5,11 +5,11 @@ using static Port.Prepare.EnhancedTextureCatalog;
 namespace Port.Prepare;
 
 internal sealed class EnhancedAudio(string support, string payload, Action<string, string> convertMusic,
-    Action<string, string>? convertEffect, List<string> diagnostics)
+    Action<string, string>? convertEffect, string musicExtension, List<string> diagnostics)
 {
-    private const int MaxInputBytes = 8 * 1024 * 1024;
     private const int MaxWaveBankBytes = 48 * 1024 * 1024;
     private const int MaxOutputBytes = 32 * 1024 * 1024;
+    private const int MaxPcmOutputBytes = 64 * 1024 * 1024;
     private const string Receipt = "receipt.json";
 
     private readonly string destination = Path.Combine(support, "EnhancedMusic-v2");
@@ -27,6 +27,27 @@ internal sealed class EnhancedAudio(string support, string payload, Action<strin
     public bool NeedsDonor(TextureDonor donor) => Audio.Any(match => Supports(match, donor) &&
         !installed.ContainsKey(match) && !pending.ContainsKey(match));
 
+    public void AddOverrides(Dictionary<string, byte[]> overrides)
+    {
+        foreach (var (path, bytes) in effects)
+            overrides.Add(path, bytes);
+        foreach (var song in InstalledSongs)
+        {
+            var asset = $"Content/audio/{song.Name}.xnb";
+            var original = Path.Combine(payload, asset);
+            try
+            {
+                var media = Path.GetRelativePath(Path.GetDirectoryName(original)!, song.Path);
+                overrides.Add(asset, XapContent.RewriteInstalledSong(File.ReadAllBytes(original), song.Name,
+                    media, song.DurationMilliseconds));
+            }
+            catch (Exception error) when (IsAudioError(error))
+            {
+                diagnostics.Add($"Could not select enhanced song {song.Name}: {error.Message}");
+            }
+        }
+    }
+
     public void Offer(TextureDonor donor, string path)
     {
         foreach (var match in Audio.Where(match => Supports(match, donor) && !installed.ContainsKey(match)))
@@ -43,7 +64,7 @@ internal sealed class EnhancedAudio(string support, string payload, Action<strin
         try
         {
             var path = Path.Combine(payload, match.EffectPath);
-            if (!File.Exists(path) || new FileInfo(path).Length > MaxInputBytes)
+            if (!File.Exists(path) || new FileInfo(path).Length > MaxAudioInputBytes)
                 return false;
             var bytes = File.ReadAllBytes(path);
             if (Hash(bytes) != match.PhoneHash)
@@ -64,7 +85,7 @@ internal sealed class EnhancedAudio(string support, string payload, Action<strin
         Dictionary<string, string>? legacyHashes = null;
         try
         {
-            if (Directory.Exists(legacy))
+            if (musicExtension == ".m4a" && Directory.Exists(legacy))
                 legacyHashes = ReadReceipt<Dictionary<string, string>>(legacy);
         }
         catch (Exception error) when (IsAudioError(error))
@@ -131,16 +152,15 @@ internal sealed class EnhancedAudio(string support, string payload, Action<strin
             try
             {
                 using var file = File.OpenRead(path);
-                if (file.Length != donor.Length || Hash(file) != donor.Fingerprint)
-                    throw new InvalidDataException("The source changed before the audio import.");
-                file.Position = 0;
                 if (donor.IsPc)
                 {
+                    if (file.Length > MaxPackageBytes)
+                        throw new InvalidDataException("The source changed before the audio import.");
                     using var archive = new ZipArchive(file, ZipArchiveMode.Read);
                     foreach (var (match, _) in group)
                         ImportTrack(match, donor, () =>
                         {
-                            var bytes = ReadEntry(RequireEntry(archive, match.Pc!, MaxInputBytes));
+                            var bytes = ReadEntry(RequireEntry(archive, match.Pc!, MaxAudioInputBytes));
                             if (Hash(bytes) != match.WavHash)
                                 throw new InvalidDataException("Donor WAV fingerprint mismatch.");
                             return (bytes, match.Duration);
@@ -148,6 +168,9 @@ internal sealed class EnhancedAudio(string support, string payload, Action<strin
                 }
                 else
                 {
+                    if (!MatchesPackage(file, donor))
+                        throw new InvalidDataException("The source changed before the audio import.");
+                    file.Position = 0;
                     var archive = new StfsTextureArchive(file);
                     foreach (var bankGroup in group.GroupBy(entry => entry.Key.XboxBank!))
                     {
@@ -237,19 +260,20 @@ internal sealed class EnhancedAudio(string support, string payload, Action<strin
         return JsonSerializer.Deserialize<T>(receipt) ?? throw new InvalidDataException("Missing stored audio receipt.");
     }
 
-    private static string AssetFile(AudioMatch match) => match.Name + (match.IsEffect ? ".xnb" : ".m4a");
+    private string AssetFile(AudioMatch match) => match.Name + (match.IsEffect ? ".xnb" : musicExtension);
 
     private static byte[] ReadEffect(string path)
     {
-        if (new FileInfo(path).Length is 0 or > MaxInputBytes)
+        if (new FileInfo(path).Length is 0 or > MaxAudioInputBytes)
             throw new InvalidDataException("Enhanced sound effect exceeds its size limit.");
         return File.ReadAllBytes(path);
     }
 
-    private static string ReadTrackHash(string path)
+    private string ReadTrackHash(string path)
     {
         using var file = File.OpenRead(path);
-        if (file.Length is 0 or > MaxOutputBytes)
+        var limit = musicExtension == ".wav" ? MaxPcmOutputBytes : MaxOutputBytes;
+        if (file.Length <= 0 || file.Length > limit)
             throw new InvalidDataException($"Unexpected enhanced music length: {Path.GetFileName(path)}.");
         return Hash(file);
     }

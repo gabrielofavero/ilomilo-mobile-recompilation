@@ -24,10 +24,11 @@ internal sealed class OriginalGameSession : IDisposable
         Func<(double X, double Y, double Z)?>? readAccelerometer = null,
         Func<Game, Viewport, Rectangle>? readSafeArea = null,
         IReadOnlyDictionary<string, byte[]>? enhancedContent = null,
-        bool enableEmulatedTouch = false)
+        bool enableEmulatedTouch = false, IEnumerable<string>? enhancedSongPaths = null)
     {
         payload = Path.GetFullPath(payload);
         var contentRoot = Path.Combine(payload, "Content");
+        var songPaths = enhancedSongPaths?.Select(Path.GetFullPath).ToHashSet(StringComparer.Ordinal);
         var assemblies = new PreparedAssemblies(payload);
         OriginalLevelReader.Register(assemblies.Engine, assemblies.Skinning);
         var scaleToDisplay = OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
@@ -64,7 +65,7 @@ internal sealed class OriginalGameSession : IDisposable
         {
             OfflineTrial = false,
             ContentFactory = (services, root) => new ExactContentManager(services,
-                root.Length == 0 ? payload : contentRoot, enhancedContent, root.Length == 0 ? "" : "Content/", LogOverride),
+                root.Length == 0 ? payload : contentRoot, enhancedContent, root.Length == 0 ? "" : "Content/", LogOverride, songPaths),
             OpenContent = path => OpenContentFile(payload, path, enhancedContent, LogOverride),
             Log = gameLog.WriteLine,
             SaveDirectory = Path.GetFullPath(savePath),
@@ -94,7 +95,7 @@ internal sealed class OriginalGameSession : IDisposable
                 gameLog.WriteLine("Enabled game touch controls for emulated touch.");
             }
             var oldContent = game.Content;
-            game.Content = new ExactContentManager(game.Services, contentRoot, enhancedContent, "Content/", LogOverride);
+            game.Content = new ExactContentManager(game.Services, contentRoot, enhancedContent, "Content/", LogOverride, songPaths);
             oldContent.Dispose();
             Game = game;
             if (scaleToDisplay)

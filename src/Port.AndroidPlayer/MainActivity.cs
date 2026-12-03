@@ -100,8 +100,8 @@ public sealed class MainActivity : AndroidGameActivity
                 return;
 
             void Continue() => FinishImport(game, upgrades);
-            if (upgrades.PendingTextureCount > 0)
-                PromptForTextures(upgrades, Continue);
+            if (upgrades.PendingCount > 0)
+                PromptForUpgrades(upgrades, Continue);
             else
                 Continue();
         }
@@ -178,28 +178,28 @@ public sealed class MainActivity : AndroidGameActivity
     }
 #pragma warning restore CA1422, CS0618
 
-    private void PromptForTextures(EnhancedTextures upgrades, Action continueStartup)
+    private void PromptForUpgrades(EnhancedTextures upgrades, Action continueStartup)
     {
         using var prompt = new AlertDialog.Builder(this);
-        prompt.SetTitle("Import enhanced textures?");
-        prompt.SetMessage($"{upgrades.PendingSources} can upgrade {upgrades.PendingTextureCount} textures.");
+        prompt.SetTitle("Import enhanced content?");
+        prompt.SetMessage(upgrades.DescribePending());
         prompt.SetNegativeButton("Not Now", (_, _) => continueStartup());
-        prompt.SetPositiveButton("Import", (_, _) => _ = ImportTextures(upgrades, continueStartup));
+        prompt.SetPositiveButton("Import", (_, _) => _ = ImportUpgrades(upgrades, continueStartup));
         prompt.SetCancelable(false);
         prompt.Show();
     }
 
-    private async Task ImportTextures(EnhancedTextures upgrades, Action continueStartup)
+    private async Task ImportUpgrades(EnhancedTextures upgrades, Action continueStartup)
     {
-        ShowStatus("Importing enhanced textures…");
-        var imported = await Task.Run(upgrades.ImportPending);
+        ShowStatus("Importing enhanced content…");
+        var imported = await Task.Run(() => importer.ImportUpgrades(upgrades));
         if (IsFinishing || IsDestroyed)
             return;
         if (imported)
             continueStartup();
         else
-            ShowImportFailure("Couldn’t finish the texture import",
-                "ilomilo can start with the textures already installed.", continueStartup);
+            ShowImportFailure("Couldn’t finish the enhanced import",
+                "ilomilo can start with the content already installed.", continueStartup);
     }
 
     private void FinishImport(StagedGame game, EnhancedTextures upgrades)
@@ -265,7 +265,8 @@ public sealed class MainActivity : AndroidGameActivity
                 probeOutput: File.Exists(Path.Combine(files, "ProbePresentation")) ? Path.Combine(files, "presentation") : null,
                 traceTouches: File.Exists(Path.Combine(files, "ProbeTouch")),
                 readAccelerometer: accelerometer is { } motion ? motion.Read : null, readSafeArea: ReadSafeArea,
-                enhancedContent: upgrades.Content, enableEmulatedTouch: emulatedTouch);
+                enhancedContent: upgrades.BuildContentOverrides(), enableEmulatedTouch: emulatedTouch,
+                enhancedSongPaths: upgrades.ImportedSongs.Select(song => song.Path));
             session.Record($"Android source: {prepared.Source}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
             foreach (var diagnostic in upgrades.Diagnostics)
                 session.Record(diagnostic);

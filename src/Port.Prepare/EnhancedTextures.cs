@@ -7,7 +7,6 @@ namespace Port.Prepare;
 
 public sealed class EnhancedTextures
 {
-    private const int MaxTextureBytes = 2 * 1024 * 1024;
     private const int MaxSkyAtlasBytes = 12 * 1024 * 1024;
     private const string Receipt = "receipt.json";
 
@@ -18,11 +17,11 @@ public sealed class EnhancedTextures
     private readonly EnhancedAudio? audio;
 
     private EnhancedTextures(string support, string payload, Action<string, string>? convertMusic,
-        Action<string, string>? convertEffect)
+        Action<string, string>? convertEffect, string musicExtension)
     {
         destination = Path.Combine(support, "EnhancedTextures-v1.zip");
         if (convertMusic is not null)
-            audio = new EnhancedAudio(support, payload, convertMusic, convertEffect, diagnostics);
+            audio = new EnhancedAudio(support, payload, convertMusic, convertEffect, musicExtension, diagnostics);
     }
 
     public IReadOnlyDictionary<string, byte[]> Content => installed.ToDictionary(pair => pair.Key,
@@ -38,11 +37,30 @@ public sealed class EnhancedTextures
             audio?.HasPending(donor) == true || pending.Values.Any(x => x.Donor == donor))
         .Select(donor => donor.Name));
 
+    public string DescribePending()
+    {
+        var counts = new List<string>();
+        if (PendingTextureCount > 0)
+            counts.Add(PendingTextureCount == 1 ? "1 texture" : $"{PendingTextureCount} textures");
+        if (PendingSongCount > 0)
+            counts.Add(PendingSongCount == 1 ? "1 song" : $"{PendingSongCount} songs");
+        if (PendingEffectCount > 0)
+            counts.Add(PendingEffectCount == 1 ? "1 sound effect" : $"{PendingEffectCount} sound effects");
+        return $"{PendingSources} can upgrade {string.Join(", ", counts)} before the game starts.";
+    }
+
+    public IReadOnlyDictionary<string, byte[]> BuildContentOverrides()
+    {
+        var overrides = Content.ToDictionary();
+        audio?.AddOverrides(overrides);
+        return overrides;
+    }
+
     public static EnhancedTextures Inspect(string documents, string support, string payload,
         Action<string, string>? convertMusic = null, Action<string, string>? convertEffect = null,
-        string? selectedDonor = null)
+        string? selectedDonor = null, string musicExtension = ".m4a")
     {
-        var result = new EnhancedTextures(support, payload, convertMusic, convertEffect);
+        var result = new EnhancedTextures(support, payload, convertMusic, convertEffect, musicExtension);
         try
         {
             var originals = Matches.Select(match => (Match: match, Bytes: ReadOriginal(payload, match)))
@@ -61,10 +79,18 @@ public sealed class EnhancedTextures
 
     public static string ValidatePackage(Stream source)
     {
-        var donor = Donors.SingleOrDefault(candidate => candidate.Length == source.Length);
-        if (donor is null || Hash(source) != donor.Fingerprint)
-            throw new InvalidDataException("Choose a supported ilomilo Plus PC ZIP or Xbox 360 package.");
-        return donor.Name;
+        const string message = "Choose a supported Xbox 360 package or a ZIP with the original ilomilo Plus PC data folder at its root.";
+        try
+        {
+            foreach (var donor in Donors)
+                if (MatchesPackage(source, donor))
+                    return donor.Name;
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException(message, error);
+        }
+        throw new InvalidDataException(message);
     }
 
     public bool ImportPending()
@@ -207,14 +233,11 @@ public sealed class EnhancedTextures
             {
                 try
                 {
-                    if (new FileInfo(path).Length != donor.Length)
+                    if (!donor.IsPc && new FileInfo(path).Length != donor.Length)
                         continue;
                     using var file = File.OpenRead(path);
-                    if (file.Length != donor.Length || Hash(file) != donor.Fingerprint)
-                    {
-                        diagnostics.Add($"Ignored {Path.GetFileName(path)} because its {donor.Name} fingerprint differs.");
+                    if (!MatchesPackage(file, donor))
                         continue;
-                    }
                     file.Position = 0;
                     if (matches.Length > 0)
                         ReadDonor(file, donor, matches, originals);

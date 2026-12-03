@@ -10,11 +10,14 @@ internal static class EnhancedTextureCatalog
     // The fingerprinted phone textures share this uncompressed Texture2D reader header.
     private const int XnbHeader = 167;
     private const int TextureHeader = XnbHeader + 4 * sizeof(int);
+    internal const int MaxPackageBytes = 512 * 1024 * 1024;
+    internal const int MaxTextureBytes = 2 * 1024 * 1024;
+    internal const int MaxAudioInputBytes = 8 * 1024 * 1024;
 
     // Order determines the recorded source for equivalent textures offered in one scan.
     internal static readonly TextureDonor[] Donors =
     [
-        new("PC", 234533413, "f24e876d4ffe4619ab4559050b43b11a2274bbf3c40e4529b15db8eda906c68b"),
+        new("PC"),
         new("Xbox 360", 262086656, "768cb2b1cef283aa5793e63a84e52c181fb0a090ab510eaa5d7df7fd34153748"),
         new("Xbox 360 Autumn Tale", 15822848, "b56d98c33e6ea30bd054a12abbe825540b6c5ada19f60229fcd3707e553cf872",
             "dlc1.par")
@@ -27,6 +30,30 @@ internal static class EnhancedTextureCatalog
 
     internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     internal static string Hash(Stream stream) => Convert.ToHexStringLower(SHA256.HashData(stream));
+
+    internal static bool MatchesPackage(Stream source, TextureDonor donor)
+    {
+        source.Position = 0;
+        if (!donor.IsPc)
+            return source.Length == donor.Length && Hash(source) == donor.Fingerprint;
+
+        if (source.Length is < 4 or > MaxPackageBytes)
+            return false;
+        Span<byte> signature = stackalloc byte[4];
+        source.ReadExactly(signature);
+        if (!signature.SequenceEqual("PK\x03\x04"u8))
+            return false;
+
+        source.Position = 0;
+        using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
+        // Other ZIPs, including the phone XAP, can share Documents with the PC donor.
+        if (archive.GetEntry(Matches[0].Pc) is null)
+            return false;
+
+        return Matches.All(match => Hash(ReadEntry(RequireEntry(archive, match.Pc, MaxTextureBytes))) == match.DdsHash) &&
+            Audio.Where(match => match.Pc is not null).All(match =>
+                Hash(ReadEntry(RequireEntry(archive, match.Pc!, MaxAudioInputBytes))) == match.WavHash);
+    }
 
     internal static ZipArchiveEntry RequireEntry(ZipArchive zip, string path, int maxBytes)
     {
@@ -211,7 +238,7 @@ internal static class EnhancedTextureCatalog
             XboxBank is not null && (donor.Par is not null) == AutumnTale;
     }
 
-    internal sealed record TextureDonor(string Name, int Length, string Fingerprint, string? Par = null)
+    internal sealed record TextureDonor(string Name, int Length = 0, string? Fingerprint = null, string? Par = null)
     {
         internal bool IsPc => Name == "PC";
         public bool Offers(TextureMatch match) => IsPc || (match.Xbox is not null && (Par is not null) == match.AutumnTale);

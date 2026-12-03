@@ -8,14 +8,17 @@ internal sealed class ExactContentManager : ContentManager
     private readonly IReadOnlyDictionary<string, byte[]>? overrides;
     private readonly string overridePrefix;
     private readonly Action<string>? openedOverride;
+    private readonly IReadOnlySet<string>? enhancedSongPaths;
 
     public ExactContentManager(IServiceProvider services, string root,
-        IReadOnlyDictionary<string, byte[]>? overrides = null, string overridePrefix = "", Action<string>? openedOverride = null)
+        IReadOnlyDictionary<string, byte[]>? overrides = null, string overridePrefix = "", Action<string>? openedOverride = null,
+        IReadOnlySet<string>? enhancedSongPaths = null)
         : base(services, Path.GetFullPath(root))
     {
         this.overrides = overrides;
         this.overridePrefix = overridePrefix;
         this.openedOverride = openedOverride;
+        this.enhancedSongPaths = enhancedSongPaths;
         files = Directory.EnumerateFiles(RootDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(path => Path.GetRelativePath(RootDirectory, path).Replace('\\', '/'), StringComparer.Ordinal);
         if (files.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Count)
@@ -27,6 +30,8 @@ internal sealed class ExactContentManager : ContentManager
 
     public IEnumerable<string> Sidecars => files.Keys.Where(path => !path.EndsWith(".xnb", StringComparison.Ordinal))
         .Order(StringComparer.Ordinal);
+
+    internal bool IsEnhancedSong(string path) => enhancedSongPaths?.Contains(path) == true;
 
     public Stream OpenFile(string path)
     {

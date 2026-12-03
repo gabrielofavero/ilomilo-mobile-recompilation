@@ -44,7 +44,7 @@ cd "$work/build"
     --nm="$bin/llvm-nm$exe" --strip="$bin/llvm-strip$exe" \
     --enable-pic --disable-autodetect --disable-everything --disable-programs --disable-doc --disable-network \
     --disable-avdevice --disable-avfilter --disable-swscale --disable-x86asm \
-    --enable-protocol=file --enable-demuxer=asf --enable-decoder=wmav2
+    --enable-protocol=file --enable-demuxer=asf,wav --enable-decoder=wmav2,adpcm_ms,xma2,pcm_s16le
 make -j "${JOBS:-4}" libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a
 "$clang" --target="$target" -fPIC -shared -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL -Wl,--no-undefined \
     -I. -I../ffmpeg-8.0.1 -Wall -Wextra -Werror -O2 "$native/wma.c" \

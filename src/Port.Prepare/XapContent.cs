@@ -40,12 +40,20 @@ public static class XapContent
         }
     }
 
-    public static byte[] RewriteSong(byte[] data, string originalName, string newName, int? durationMilliseconds = null)
+    public static byte[] RewriteSong(byte[] data, string originalName, string newName, int? durationMilliseconds = null) =>
+        RewriteSong(data, originalName, newName, durationMilliseconds, alternateOriginalName: null);
+
+    internal static byte[] RewriteInstalledSong(byte[] data, string songName, string newName, int durationMilliseconds) =>
+        RewriteSong(data, songName + ".m4a", newName, durationMilliseconds, songName + ".wav");
+
+    private static byte[] RewriteSong(byte[] data, string originalName, string newName, int? durationMilliseconds,
+        string? alternateOriginalName)
     {
         using var reader = new BinaryReader(new MemoryStream(data));
         var readers = ReadHeader(reader, ReaderNamespace + "SongReader");
         var start = (int)reader.BaseStream.Position;
-        if (reader.ReadString() != originalName)
+        var reference = reader.ReadString();
+        if (reference != originalName && reference != alternateOriginalName)
             throw new InvalidDataException($"Unexpected Song reference for {originalName}.");
         var duration = (int)reader.BaseStream.Position;
         var durationReader = reader.Read7BitEncodedInt() - 1;

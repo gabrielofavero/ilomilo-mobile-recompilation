@@ -31,8 +31,10 @@ internal sealed class AndroidFileSongReader : ContentTypeReader<Song>
         var directory = Path.GetDirectoryName(Path.Combine(root, input.AssetName))!;
         var path = Path.GetFullPath(Path.Combine(directory, filename));
         var relative = Path.GetRelativePath(root, path);
-        if (duration <= 0 || Path.IsPathRooted(relative) ||
-            relative == ".." || relative.StartsWith("../", StringComparison.Ordinal) || !File.Exists(path))
+        var outsideContent = Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        if (duration <= 0 || (outsideContent &&
+            !(input.ContentManager is ExactContentManager content && content.IsEnhancedSong(path))) || !File.Exists(path))
             throw new ContentLoadException($"Invalid local song for '{input.AssetName}'.");
 
         // Android MonoGame selects AssetManager for plain paths and MediaPlayer for file URIs.

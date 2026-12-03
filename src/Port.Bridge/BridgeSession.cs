@@ -21,6 +21,7 @@ public sealed class BridgeSession : IDisposable
 {
     private readonly int gameThread = Environment.CurrentManagedThreadId;
     private readonly ConcurrentQueue<LifecycleEvent> pending = new();
+    private readonly Queue<Action> leaderboardCallbacks = new();
     private readonly object motionLock = new();
     private readonly object saveLock = new();
     private AccelerometerReadingEventArgs? motion;
@@ -50,6 +51,7 @@ public sealed class BridgeSession : IDisposable
     public Func<string, Stream>? OpenContent { get; init; }
     public Action<string>? Log { get; init; }
     public string? SaveDirectory { get; init; }
+    public Func<int, long?>? ReadLocalLeaderboardScore { get; init; }
     internal OriginalSaveStore Saves
     {
         get
@@ -81,6 +83,12 @@ public sealed class BridgeSession : IDisposable
     }
 
     public void PostLifecycle(LifecycleEvent change) => pending.Enqueue(change);
+
+    internal void QueueLeaderboardCallback(Action callback)
+    {
+        CheckGameThread();
+        leaderboardCallbacks.Enqueue(callback);
+    }
 
     // Sensors can publish faster than the game updates. Keep the most recent sample.
     public void PostAccelerometer(double x, double y, double z)
@@ -117,6 +125,8 @@ public sealed class BridgeSession : IDisposable
         CheckGameThread();
         while (pending.TryDequeue(out var change))
             DispatchLifecycle(change);
+        while (leaderboardCallbacks.TryDequeue(out var callback))
+            callback();
         AccelerometerReadingEventArgs? reading;
         lock (motionLock)
         {
@@ -146,6 +156,7 @@ public sealed class BridgeSession : IDisposable
             motion = null;
         }
         Motion = null;
+        leaderboardCallbacks.Clear();
         Interlocked.CompareExchange(ref current, null, this);
     }
 }

@@ -1,13 +1,13 @@
 # Shared port architecture
 
-DesktopGL supports development and compatibility checks across iOS, Android, and Meta Quest 3. [Platform plans](../plans/README.md)
+DesktopGL supports development and compatibility checks for the iOS and Android ports. [Platform plans](../plans/README.md)
 
 ## Scope and decisions
 
 - Follow the sister Z0MB1ES recompilation project’s top-level layout and `Port.*` project naming. Use GNU GPL version 2 for authored port code. Preserve attribution and the separate licenses of MonoGame, Mono.Cecil, codecs, and other dependencies. Original game material retains its license.
 - Start with one exact supported XAP. Verify additional releases independently. Keep all original assemblies, localization satellites, and assets local. Preserve original bytes and publish separate versioned preparation outputs. Exclude original and derived game data from source control and public packages.
 - Preserve gameplay, progression, music, and saves. Match the original touch model on phones and translate platform inputs through focused hooks. Desktop keyboard, mouse, and controller support serves development.
-- Use MonoGame for DesktopGL and the mobile ports. Keep framework-facing assemblies isolated by target. Select the headset backend during the device probe. [Quest Stage 15](../plans/to-do/2026-11-28-meta-quest-3.md#stage-15-validate-a-standalone-quest-backend)
+- Use MonoGame for DesktopGL and the mobile ports. Keep framework-facing assemblies isolated by target.
 - Prefer public hosts that import the player’s XAP locally. Each target must prove persisted execution, content handling, and installation on the actual device.
 
 ## Inspected input
@@ -50,7 +50,6 @@ generated/                         # ignored inventories and compatibility repor
 installer/
   android/                         # APK/AAB packaging and installation guide
   ios/                             # IPA packaging, signing and installation guide
-  quest/                           # standalone Quest installation guide when implemented
   src/                             # setup helpers when required
   notices/                         # dependency license notices
 patches/                           # authored guarded patch specifications
@@ -66,7 +65,6 @@ src/
   Port.Launcher/                   # desktop original-game host
   Port.AndroidGame/                # Android activity and MonoGame host
   Port.IosGame/                    # iOS application and MonoGame host
-  Port.QuestGame/                  # future standalone Android ARM64 OpenXR host
 tests/                             # authored fixtures and focused checks
 tools/
   extract_xap.py                   # optional developer extractor
@@ -100,7 +98,7 @@ flowchart LR
     O --> C[Content validation and conversion]
     B[Authored bridge and hooks] --> R
     R --> G[Prepared original gameplay]
-    G --> H[Desktop, iOS, Android or Quest host]
+    G --> H[Desktop, iOS or Android host]
     C --> H
     M[Selected platform framework - MonoGame baseline] --> H
 ```
@@ -111,7 +109,7 @@ Treat assembly compatibility as an exact contract: inheritance, member signature
 
 Use shared bridge and hook source, compiled for each framework target. Stage 1 established MonoGame `3.8.6.1` as the DesktopGL and iOS smoke baseline and built the initial Android APK with the same version. Prefer one tested release across targets where packages permit it. See the [smoke host guide](smoke-hosts.md) for the toolchain pins.
 
-Keep platform input translation, gameplay updates, world and UI drawing, and final presentation distinct. Preserve the original camera and normal MonoGame runner for flat hosts. Expose offscreen render destinations and view overrides through focused, guarded hooks that follow the inspected IL. The Quest host owns frame pacing and per-eye views. [Draw and camera evidence](../records/behavior-evidence.md) · [Quest Stage 17](../plans/to-do/2026-11-28-meta-quest-3.md#stage-17-make-the-original-game-playable-in-full-vr)
+Keep platform input translation, gameplay updates, world and UI drawing, and final presentation distinct. Preserve the original camera and normal MonoGame runner for flat hosts. Expose offscreen render destinations and view overrides through focused, guarded hooks that follow the inspected IL. [Draw and camera evidence](../records/behavior-evidence.md) · [Cancelled Meta Quest 3 port plan](../plans/cancelled/2026-11-28-meta-quest-3.md)
 
 ## Reuse from Zombies
 

@@ -38,6 +38,7 @@ internal sealed class OriginalGameSession : IDisposable
             AndroidFileSongReader.Register();
         var entry = assemblies.Entry.GetType("WPGame.Game1", throwOnError: true)!;
         var engine = entry.BaseType!;
+        var leaderboardScores = new OriginalLeaderboardScores(engine);
         var logField = engine.GetField("a2", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             ?? throw new MissingFieldException(engine.FullName, "a2");
 
@@ -69,6 +70,7 @@ internal sealed class OriginalGameSession : IDisposable
             OpenContent = path => OpenContentFile(payload, path, enhancedContent, LogOverride),
             Log = gameLog.WriteLine,
             SaveDirectory = Path.GetFullPath(savePath),
+            ReadLocalLeaderboardScore = leaderboardScores.Read,
             BeginDraw = presentation is null ? null : presentation.Begin,
             EndDraw = presentation is null ? null : presentation.End,
             PresentationTarget = presentation is null ? null : presentation.Target,
@@ -107,8 +109,7 @@ internal sealed class OriginalGameSession : IDisposable
                 GameMediaPlayer.MediaStateChanged += OnMediaStateChanged;
                 Game.Window.OrientationChanged += OnOrientationChanged;
             }
-            if (readAccelerometer is not null)
-                Game.Components.Add(new AccelerometerInput(Game, bridge, readAccelerometer));
+            Game.Components.Add(new BridgeUpdate(Game, bridge, readAccelerometer));
             if (desktop)
             {
                 Game.IsMouseVisible = true;
@@ -244,12 +245,12 @@ internal sealed class OriginalGameSession : IDisposable
         }
     }
 
-    private sealed class AccelerometerInput(Game game, BridgeSession bridge,
-        Func<(double X, double Y, double Z)?> readAccelerometer) : GameComponent(game)
+    private sealed class BridgeUpdate(Game game, BridgeSession bridge,
+        Func<(double X, double Y, double Z)?>? readAccelerometer) : GameComponent(game)
     {
         public override void Update(GameTime gameTime)
         {
-            if (readAccelerometer() is { } reading)
+            if (readAccelerometer?.Invoke() is { } reading)
                 bridge.PostAccelerometer(reading.X, reading.Y, reading.Z);
             bridge.Pump();
         }

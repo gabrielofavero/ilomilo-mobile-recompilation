@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Port.Bridge;
 
 namespace Microsoft.Xna.Framework.GamerServices;
 
@@ -46,25 +47,68 @@ public sealed class LeaderboardWriter
 
 public sealed class LeaderboardReader
 {
-    private LeaderboardReader() { }
+    private readonly BridgeSession session;
+    private readonly LeaderboardEntry? entry;
+    private readonly int pageSize;
+    private readonly object? context;
 
-    public ReadOnlyCollection<LeaderboardEntry> Entries => throw OfflineGamerServices.Remote("LeaderboardReader.Entries");
-    public int PageStart => throw OfflineGamerServices.Remote("LeaderboardReader.PageStart");
-    public int TotalLeaderboardSize => throw OfflineGamerServices.Remote("LeaderboardReader.TotalLeaderboardSize");
+    private LeaderboardReader(BridgeSession session, LeaderboardEntry? entry, int pageStart, int pageSize, object? context)
+    {
+        this.session = session;
+        this.entry = entry;
+        this.pageSize = pageSize;
+        this.context = context;
+        PageStart = pageStart;
+        Entries = pageStart == 0 && entry is not null ? Array.AsReadOnly(new[] { entry }) :
+            Array.AsReadOnly(Array.Empty<LeaderboardEntry>());
+    }
 
-    public static IAsyncResult BeginRead(LeaderboardIdentity identity, Gamer pivotGamer, int pageSize,
-        AsyncCallback callback, object state) => throw OfflineGamerServices.Remote("LeaderboardReader.BeginRead");
+    public ReadOnlyCollection<LeaderboardEntry> Entries { get; }
+    public int PageStart { get; }
+    public int TotalLeaderboardSize => entry is null ? 0 : 1;
 
-    public static IAsyncResult BeginRead(LeaderboardIdentity identity, IEnumerable<Gamer> gamers, Gamer pivotGamer,
-        int pageSize, AsyncCallback callback, object state) => throw OfflineGamerServices.Remote("LeaderboardReader.BeginRead");
+    public static IAsyncResult BeginRead(LeaderboardIdentity identity, Gamer? pivotGamer, int pageSize,
+        AsyncCallback? callback, object? state) => BeginRead(identity, 0, pageSize, callback, state);
+
+    public static IAsyncResult BeginRead(LeaderboardIdentity identity, IEnumerable<Gamer>? gamers, Gamer? pivotGamer,
+        int pageSize, AsyncCallback? callback, object? state) => BeginRead(identity, 0, pageSize, callback, state);
 
     public static IAsyncResult BeginRead(LeaderboardIdentity identity, int pageStart, int pageSize,
-        AsyncCallback callback, object state) => throw OfflineGamerServices.Remote("LeaderboardReader.BeginRead");
+        AsyncCallback? callback, object? state)
+    {
+        if (BridgeSession.Active is not { ReadLocalLeaderboardScore: { } readScore } session)
+            throw OfflineGamerServices.Remote("LeaderboardReader.BeginRead");
+        session.CheckGameThread();
+        ArgumentOutOfRangeException.ThrowIfNegative(pageStart);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
 
-    public static LeaderboardReader EndRead(IAsyncResult result) =>
-        throw OfflineGamerServices.Remote("LeaderboardReader.EndRead");
-    public IAsyncResult BeginPageUp(AsyncCallback callback, object state) =>
-        throw OfflineGamerServices.Remote("LeaderboardReader.BeginPageUp");
-    public IAsyncResult BeginPageDown(AsyncCallback callback, object state) =>
-        throw OfflineGamerServices.Remote("LeaderboardReader.BeginPageDown");
+        LeaderboardEntry? entry = null;
+        if (readScore(identity.GameMode) is long score && score > 0)
+        {
+            entry = new LeaderboardEntry(new Gamer("Player")) { Rating = score };
+            entry.Columns.SetValue("BestScore", score);
+        }
+        return new LeaderboardReader(session, entry, pageStart, pageSize, state).Complete(callback);
+    }
+
+    public static LeaderboardReader EndRead(IAsyncResult result) => result is Task<LeaderboardReader> read
+        ? read.GetAwaiter().GetResult()
+        : throw new ArgumentException("Expected a local leaderboard read result.", nameof(result));
+
+    public IAsyncResult BeginPageUp(AsyncCallback? callback, object? state) =>
+        new LeaderboardReader(session, entry, Math.Max(0, PageStart - pageSize), pageSize, state ?? context).Complete(callback);
+
+    public IAsyncResult BeginPageDown(AsyncCallback? callback, object? state) =>
+        new LeaderboardReader(session, entry, (int)Math.Min(int.MaxValue, (long)PageStart + pageSize), pageSize, state ?? context)
+            .Complete(callback);
+
+    private IAsyncResult Complete(AsyncCallback? callback)
+    {
+        var result = new TaskCompletionSource<LeaderboardReader>(context, TaskCreationOptions.RunContinuationsAsynchronously);
+        result.SetResult(this);
+        // The original paging request sets its loading state after BeginPage returns.
+        if (callback is not null)
+            session.QueueLeaderboardCallback(() => callback(result.Task));
+        return result.Task;
+    }
 }

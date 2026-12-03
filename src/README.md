@@ -12,4 +12,4 @@ The shared `Port.Content` source supplies exact content lookup and original read
 
 Projects that expose MonoGame types must compile against the destination platform's framework package. Framework-independent preparation and analysis stay separate from platform hosts. Original game source is not a project input.
 
-The Quest 3 plan reserves `Port.Presentation`, `Port.OpenXR`, and `Port.QuestGame` for the standalone headset host. Keep simulation, per-eye rendering, input translation, and presentation ownership distinct. The headset probe compares KNI against a MonoGame/OpenXR adapter. Each candidate needs compatible bridges, a prepared payload, and ABI validation. [Meta Quest 3 port plan](../docs/plans/to-do/2026-11-28-meta-quest-3.md)
+The cancelled Quest 3 plan proposed `Port.Presentation`, `Port.OpenXR`, and `Port.QuestGame` for a standalone headset host. It called for separate simulation, per-eye rendering, input translation, and presentation, with a headset probe comparing KNI against a MonoGame/OpenXR adapter. [Cancelled Meta Quest 3 port plan](../docs/plans/cancelled/2026-11-28-meta-quest-3.md)

@@ -14,6 +14,7 @@ using Port.Prepare;
 
 CheckLifecycleAndMotion();
 CheckOfflineServices();
+CheckLocalLeaderboards();
 CheckFullEdition();
 CheckGraphicsAdapters();
 CheckExpandedCanvas();
@@ -114,6 +115,60 @@ static void CheckOfflineServices()
         () => _ = LeaderboardReader.BeginRead(default, 0, 10, null!, null!), "Xbox network session");
     RequireThrows<PlatformNotSupportedException>(() => new EmailComposeTask().Show(), "email composer");
     RequireThrows<PlatformNotSupportedException>(() => new MarketplaceDetailTask().Show(), "Marketplace");
+}
+
+static void CheckLocalLeaderboards()
+{
+    var scores = new Dictionary<int, long> { [7] = 4321, [21] = 9876 };
+    using var session = new BridgeSession
+    {
+        ReadLocalLeaderboardScore = mode => scores.TryGetValue(mode, out var score) ? score : null
+    };
+    var level = LeaderboardIdentity.Create(LeaderboardKey.Unknown, 7);
+    var chapter = LeaderboardIdentity.Create(LeaderboardKey.Unknown, 21);
+    var unplayed = LeaderboardIdentity.Create(LeaderboardKey.Unknown, 8);
+    var gameThread = Environment.CurrentManagedThreadId;
+    var context = new object();
+    IAsyncResult? completed = null;
+
+    var request = LeaderboardReader.BeginRead(level, null, 5, OnRead, context);
+    Require(completed is null, "The leaderboard callback must wait until the next bridge update");
+    session.Pump();
+    Require(ReferenceEquals(request, completed) && ReferenceEquals(request.AsyncState, context),
+        "The callback must receive its original request and context");
+    var personal = LeaderboardReader.EndRead(request);
+    Require(personal.TotalLeaderboardSize == 1 && personal.PageStart == 0 && personal.Entries.Count == 1,
+        "A saved leaderboard must return one row on the first page");
+    var player = personal.Entries[0];
+    Require(player.Gamer.Gamertag == "Player" && (long)player.Columns["BestScore"] == 4321,
+        "The original screen must receive the local player and BestScore column");
+    Guide.ShowGamerCard(PlayerIndex.One, player.Gamer);
+
+    var empty = LeaderboardReader.EndRead(LeaderboardReader.BeginRead(unplayed, 0, 5, OnRead, context));
+    session.Pump();
+    Require(completed is not null && ReferenceEquals(LeaderboardReader.EndRead(completed), empty) &&
+        empty.TotalLeaderboardSize == 0 && empty.Entries.Count == 0,
+        "A board without a saved score must complete with an empty result");
+
+    scores[21] = 10000;
+    var updated = LeaderboardReader.EndRead(LeaderboardReader.BeginRead(chapter, null, null, 5, null, null));
+    Require((long)updated.Entries.Single().Columns["BestScore"] == 10000,
+        "A fresh read must use the requested board's current score");
+
+    var next = personal.BeginPageDown(OnRead, null);
+    session.Pump();
+    var laterPage = LeaderboardReader.EndRead(next);
+    Require(ReferenceEquals(completed, next) && ReferenceEquals(next.AsyncState, context) &&
+        laterPage.PageStart == 5 && laterPage.TotalLeaderboardSize == 1 && laterPage.Entries.Count == 0,
+        "Paging must retain the original context and keep the single local row on its first page");
+    var firstPage = LeaderboardReader.EndRead(laterPage.BeginPageUp(null, null));
+    Require(firstPage.PageStart == 0 && firstPage.Entries.Count == 1, "Paging back must return the local row");
+
+    void OnRead(IAsyncResult result)
+    {
+        Require(Environment.CurrentManagedThreadId == gameThread, "Leaderboard callbacks must use the game thread");
+        completed = result;
+    }
 }
 
 static void CheckFullEdition()

@@ -21,9 +21,13 @@ public sealed class GameUpdateRequiredException : Exception
 
 public class Gamer
 {
-    internal Gamer() { }
+    private readonly string? localName;
 
-    public string Gamertag => throw OfflineGamerServices.Remote("Gamer.Gamertag");
+    internal Gamer() { }
+    internal Gamer(string localName) => this.localName = localName;
+
+    internal bool IsLocal => localName is not null;
+    public string Gamertag => localName ?? throw OfflineGamerServices.Remote("Gamer.Gamertag");
     public LeaderboardWriter LeaderboardWriter => throw OfflineGamerServices.Remote("Gamer.LeaderboardWriter");
 }
 
@@ -104,6 +108,9 @@ public static class Guide
         throw Unavailable.Service("Guide.EndShowMessageBox", "The host has no native Guide dialog adapter.");
     public static void ShowMarketplace(PlayerIndex player) =>
         throw OfflineGamerServices.Remote("Guide.ShowMarketplace");
-    public static void ShowGamerCard(PlayerIndex player, Gamer gamer) =>
-        throw OfflineGamerServices.Remote("Guide.ShowGamerCard");
+    public static void ShowGamerCard(PlayerIndex player, Gamer gamer)
+    {
+        if (gamer?.IsLocal != true)
+            throw OfflineGamerServices.Remote("Guide.ShowGamerCard");
+    }
 }

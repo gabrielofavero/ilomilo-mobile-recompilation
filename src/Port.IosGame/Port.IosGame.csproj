@@ -9,8 +9,8 @@
     <ApplicationId>$(IlomiloIosGameBundleIdentifier)</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
     <AppIcon>AppIcon</AppIcon>
-    <ApplicationVersion>27</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>30</ApplicationVersion>
+    <ApplicationDisplayVersion>$(IlomiloReleaseVersion)</ApplicationDisplayVersion>
     <MtouchLink>None</MtouchLink>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <UseInterpreter>true</UseInterpreter>
@@ -37,5 +37,15 @@
           Inputs="Native/build-wma.sh;Native/wma.c;../../out/deps/cache/ffmpeg-8.0.1.tar.xz"
           Outputs="$(WmaBuildDirectory)/libIlomiloWma.a">
     <Exec Command="bash &quot;$(MSBuildProjectDirectory)/Native/build-wma.sh&quot; $(RuntimeIdentifier)" />
+  </Target>
+  <Target Name="ExportIlomiloIpa" AfterTargets="_ZipIpa"
+          Condition="'$(Configuration)' == 'Release' And '$(BuildIpa)' == 'true' And '$(RuntimeIdentifier)' == 'ios-arm64'">
+    <PropertyGroup>
+      <_IlomiloIpaName>ilomilo-$(ApplicationDisplayVersion)-arm64-ios.ipa</_IlomiloIpaName>
+      <_IlomiloIpaExport>$([System.IO.Path]::Combine('$(IpaPackageDir)', '$(_IlomiloIpaName)'))</_IlomiloIpaExport>
+    </PropertyGroup>
+    <Copy SourceFiles="$(IpaPackagePath)" DestinationFiles="$(_IlomiloIpaExport)" SkipUnchangedFiles="true"
+          Condition="'$(IpaPackageName)' != '$(_IlomiloIpaName)'" />
+    <Message Importance="high" Text="ilomilo release package $(_IlomiloIpaExport)" />
   </Target>
 </Project>

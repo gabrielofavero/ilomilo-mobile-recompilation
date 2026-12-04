@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+using CoreGraphics;
 using CoreMotion;
 using Foundation;
 using Microsoft.Xna.Framework;
@@ -19,6 +21,8 @@ public sealed class AppDelegate : UIApplicationDelegate
     private double lastAccelerometerTimestamp;
     private bool backgrounded;
     private bool active;
+    private bool preparing;
+    private bool gameplayOrientation;
     private Action? startWhenActive;
     private StartupStatus? startupStatus;
     private string documents = null!;
@@ -42,17 +46,21 @@ public sealed class AppDelegate : UIApplicationDelegate
         configuration = Path.Combine(bundle, "Preparation");
         logPath = Path.Combine(documents, "game.log");
         packages = new StartupPackages(support, configuration);
-        BeginPreparation();
+        GetStartupStatus();
+        _ = PrepareAndStart();
     }
 
-    private void BeginPreparation(bool useSelection = false)
-    {
-        ShowStatus(useSelection ? "Preparing ilomilo…" : "Checking Documents…");
-        _ = PrepareAndStart(useSelection);
-    }
+    public override UIInterfaceOrientationMask GetSupportedInterfaceOrientations(UIApplication application, UIWindow? forWindow) =>
+        gameplayOrientation ? UIInterfaceOrientationMask.Landscape : UIInterfaceOrientationMask.AllButUpsideDown;
 
-    private async Task PrepareAndStart(bool useSelection)
+    private async Task PrepareAndStart(string? message = null, bool useSelection = false)
     {
+        if (session is not null || preparing)
+            return;
+
+        preparing = true;
+        if (message is not null)
+            ShowStatus(message);
         StagedGame prepared;
         EnhancedTextures textures;
         try
@@ -69,10 +77,8 @@ public sealed class AppDelegate : UIApplicationDelegate
                     () => BeginInvokeOnMainThread(() => ShowStatus("Preparing ilomilo…")));
                 if (selectedXap is not null)
                     packages.ClearXap();
-                var donor = packages.SelectedDonor;
-                BeginInvokeOnMainThread(() => ShowStatus("Checking for enhanced content…"));
                 var upgrades = EnhancedTextures.Inspect(documents, support, game.Payload, IosImportAudio.ConvertDonorMusic,
-                    IosImportAudio.ConvertDonorEffect, donor);
+                    IosImportAudio.ConvertDonorEffect, packages.SelectedDonor);
                 if (game.FirstImport || useSelection)
                 {
                     if (upgrades.PendingCount > 0)
@@ -80,21 +86,23 @@ public sealed class AppDelegate : UIApplicationDelegate
                     ImportUpgrades(upgrades);
                 }
                 return (game, upgrades);
-            }).ConfigureAwait(false);
+            });
         }
         catch (Exception error)
         {
-            BeginInvokeOnMainThread(() => ShowImportError(error));
+            ShowImportError(error);
             return;
         }
-
-        BeginInvokeOnMainThread(() => WhenActive(() =>
+        finally
         {
-            startupStatus?.Show(null);
+            preparing = false;
+        }
 
+        WhenActive(() =>
+        {
             void Continue()
             {
-                void Start() => WhenActive(() => StartGame(prepared, textures));
+                void Start() => WhenActive(() => _ = StartInLandscape(prepared, textures));
                 if (prepared.Xap is { } xap)
                     PromptToDeleteXap(GetStartupStatus(), xap, Start);
                 else
@@ -102,10 +110,10 @@ public sealed class AppDelegate : UIApplicationDelegate
             }
 
             if (textures.PendingCount > 0)
-                PromptToImportTextures(GetStartupStatus(), textures, Continue);
+                PromptForUpgrades(GetStartupStatus(), textures, Continue);
             else
                 Continue();
-        }));
+        });
     }
 
     private void ShowImportOptions(string message)
@@ -118,56 +126,94 @@ public sealed class AppDelegate : UIApplicationDelegate
         ShowStatus(packages.DescribeSelections(message, selectedDonorName),
             ("Choose XAP", () => PickPackage(isXap: true)),
             ("Choose Textures", () => PickPackage(isXap: false)),
-            ("Rescan Documents", () => BeginPreparation()),
-            ("Begin Import", packages.SelectedXap is null ? null : () => BeginPreparation(useSelection: true)));
+            ("Rescan Documents", () => _ = PrepareAndStart("Checking Documents…")),
+            ("Begin Import", packages.SelectedXap is null ? null : () => _ = PrepareAndStart("Preparing ilomilo…", useSelection: true)));
     }
 
     private void ShowImportError(Exception error)
     {
         LogStartupError(error, logPath);
         var message = error is FileNotFoundException or InvalidDataException ? error.Message :
-            "ilomilo could not read or prepare the selected assets. See game.log in the app’s Documents.";
+            "ilomilo could not read or prepare these files. See game.log in the app’s Documents.";
         ShowImportOptions(message);
     }
 
     private void PickPackage(bool isXap)
     {
         var controller = GetStartupStatus();
-        if (controller.PresentedViewController is not null)
+        if (preparing || controller.PresentedViewController is not null)
             return;
 
-        // Extensionless Xbox packages may have no registered type in Files.
-        var picker = new UIDocumentPickerViewController([UTType.Data], asCopy: true);
+        // Use the general data type so Files can open extensionless Xbox packages.
+        var picker = new UIDocumentPickerViewController([UTTypes.Data], asCopy: false)
+        {
+            ModalPresentationStyle = UIModalPresentationStyle.FullScreen
+        };
         picker.DidPickDocumentAtUrls += (_, args) =>
         {
-            if (args.Urls.FirstOrDefault()?.Path is { } path)
-                _ = SelectPackage(path, isXap);
+            if (args.Urls.FirstOrDefault() is { } url)
+                _ = SelectPackage(url, isXap);
         };
         controller.PresentViewController(picker, true, null);
     }
 
-    private async Task SelectPackage(string path, bool isXap)
+    private async Task SelectPackage(NSUrl url, bool isXap)
     {
+        if (preparing)
+            return;
+
+        preparing = true;
         ShowStatus("Checking the selected file…");
         try
         {
-            var donorName = await Task.Run(() =>
-            {
-                using var source = File.OpenRead(path);
-                if (!isXap)
-                    return packages.CopyDonor(source);
-                packages.CopyXap(source);
-                return null;
-            }).ConfigureAwait(false);
-            BeginInvokeOnMainThread(() =>
-            {
-                selectedDonorName = donorName ?? selectedDonorName;
-                ShowImportOptions(StartupPackages.ManualSetup);
-            });
+            var donorName = await Task.Run(() => StageSelection(url, isXap));
+            selectedDonorName = donorName ?? selectedDonorName;
+            ShowImportOptions(StartupPackages.ManualSetup);
         }
         catch (Exception error)
         {
-            BeginInvokeOnMainThread(() => ShowImportError(error));
+            ShowImportError(error);
+        }
+        finally
+        {
+            preparing = false;
+        }
+    }
+
+    private string? StageSelection(NSUrl url, bool isXap)
+    {
+        var hasSecurityScope = url.StartAccessingSecurityScopedResource();
+        try
+        {
+            using var coordinator = new NSFileCoordinator();
+            string? donorName = null;
+            ExceptionDispatchInfo? readError = null;
+            coordinator.CoordinateRead(url, NSFileCoordinatorReadingOptions.WithoutChanges, out var coordinationError,
+                readableUrl =>
+                {
+                    try
+                    {
+                        using var source = File.OpenRead(readableUrl.Path ??
+                            throw new IOException("The selected file could not be opened."));
+                        if (isXap)
+                            packages.CopyXap(source);
+                        else
+                            donorName = packages.CopyDonor(source);
+                    }
+                    catch (Exception error)
+                    {
+                        readError = ExceptionDispatchInfo.Capture(error);
+                    }
+                });
+            readError?.Throw();
+            if (coordinationError is not null)
+                throw new IOException("The selected file could not be opened.", new NSErrorException(coordinationError));
+            return donorName;
+        }
+        finally
+        {
+            if (hasSecurityScope)
+                url.StopAccessingSecurityScopedResource();
         }
     }
 
@@ -176,10 +222,9 @@ public sealed class AppDelegate : UIApplicationDelegate
         Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) ||
         Path.GetFileName(path).StartsWith("Microsoft.", StringComparison.Ordinal);
 
-    private void PromptToImportTextures(UIViewController controller, EnhancedTextures textures, Action continueStartup)
+    private void PromptForUpgrades(UIViewController controller, EnhancedTextures textures, Action continueStartup)
     {
-        var title = textures.PendingSongCount + textures.PendingEffectCount > 0 ? "Import enhanced content?" : "Import enhanced textures?";
-        var alert = UIAlertController.Create(title, textures.DescribePending(), UIAlertControllerStyle.Alert);
+        var alert = UIAlertController.Create("Import enhanced content?", textures.DescribePending(), UIAlertControllerStyle.Alert);
         alert.AddAction(UIAlertAction.Create("Not Now", UIAlertActionStyle.Cancel,
             _ => AfterDismissal(controller, continueStartup)));
         alert.AddAction(UIAlertAction.Create("Import", UIAlertActionStyle.Default,
@@ -209,7 +254,6 @@ public sealed class AppDelegate : UIApplicationDelegate
         var imported = await Task.Run(() => ImportUpgrades(textures)).ConfigureAwait(false);
         BeginInvokeOnMainThread(() => WhenActive(() =>
         {
-            startupStatus?.Show(null);
             if (imported)
             {
                 continueStartup();
@@ -243,7 +287,7 @@ public sealed class AppDelegate : UIApplicationDelegate
     private void PromptToDeleteXap(UIViewController controller, ImportedXap xap, Action start)
     {
         var alert = UIAlertController.Create("Delete the imported XAP?",
-            $"ilomilo is ready to play. You can delete {Path.GetFileName(xap.Path)} from this app’s Documents.",
+            $"You can delete {Path.GetFileName(xap.Path)} from the app’s Documents folder.",
             UIAlertControllerStyle.Alert);
         alert.AddAction(UIAlertAction.Create("Keep XAP", UIAlertActionStyle.Cancel,
             _ => AfterDismissal(controller, start)));
@@ -271,16 +315,80 @@ public sealed class AppDelegate : UIApplicationDelegate
         controller.PresentViewController(alert, true, null);
     }
 
-    private void StartGame(StagedGame prepared, EnhancedTextures textures)
+    private async Task StartInLandscape(StagedGame prepared, EnhancedTextures textures)
+    {
+        gameplayOrientation = true;
+        var controller = GetStartupStatus();
+        var statusWindow = Window!;
+        controller.Show(null);
+
+        var bounds = ReadLandscapeBounds(statusWindow);
+        if (bounds is null)
+        {
+            if (OperatingSystem.IsIOSVersionAtLeast(16) && statusWindow.WindowScene is { } scene)
+            {
+                controller.SetNeedsUpdateOfSupportedInterfaceOrientations();
+                using var preferences = new UIWindowSceneGeometryPreferencesIOS(UIInterfaceOrientationMask.Landscape);
+                scene.RequestGeometryUpdate(preferences, error => LogStartupError(new NSErrorException(error), logPath));
+            }
+            else if (controller.PresentedViewController is null)
+            {
+                var transition = new LandscapeLaunch { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
+                controller.PresentViewController(transition, false, null);
+            }
+
+            // The orientation and its bounds can arrive on separate passes through UIKit.
+            var deadline = Environment.TickCount64 + 4000;
+            while (bounds is null && active && Environment.TickCount64 < deadline)
+            {
+                await Task.Delay(16);
+                bounds = ReadLandscapeBounds(statusWindow);
+            }
+        }
+
+        if (!active)
+        {
+            WhenActive(() => _ = StartInLandscape(prepared, textures));
+            return;
+        }
+        if (bounds is { } landscape)
+        {
+            StartGame(prepared, textures, statusWindow, landscape);
+            return;
+        }
+
+        gameplayOrientation = false;
+        AfterDismissal(controller, () => ShowStatus("Switch to landscape and try again.",
+            ("Retry", () => _ = StartInLandscape(prepared, textures))));
+    }
+
+    private static CGRect? ReadLandscapeBounds(UIWindow window)
+    {
+        var bounds = window.Bounds;
+        if (window.WindowScene is { } scene)
+        {
+            UIInterfaceOrientation orientation;
+            if (OperatingSystem.IsIOSVersionAtLeast(26))
+            {
+                var geometry = scene.EffectiveGeometry;
+                orientation = geometry.InterfaceOrientation;
+                bounds = geometry.CoordinateSpace.Bounds;
+            }
+            else
+            {
+                orientation = scene.InterfaceOrientation;
+                bounds = scene.CoordinateSpace.Bounds;
+            }
+            if (orientation is not (UIInterfaceOrientation.LandscapeLeft or UIInterfaceOrientation.LandscapeRight))
+                return null;
+        }
+        return bounds.Width > bounds.Height && bounds.Height > 0 ? bounds : null;
+    }
+
+    private void StartGame(StagedGame prepared, EnhancedTextures textures, UIWindow statusWindow, CGRect landscapeBounds)
     {
         try
         {
-            if (Window is { } statusWindow)
-            {
-                statusWindow.Hidden = true;
-                Window = null;
-                startupStatus = null;
-            }
             var probe = File.Exists(Path.Combine(documents, "ProbePresentation"))
                 ? Path.Combine(documents, "presentation")
                 : null;
@@ -295,19 +403,42 @@ public sealed class AppDelegate : UIApplicationDelegate
             var graphics = session.Game.Services.GetService<IGraphicsDeviceManager>() as GraphicsDeviceManager
                 ?? throw new InvalidOperationException("The original game did not create a graphics device manager.");
             graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
+            var gameWindow = session.Game.Services.GetService<UIWindow>()
+                ?? throw new InvalidOperationException("MonoGame did not create an iOS window.");
+            var gameView = session.Game.Services.GetService<UIViewController>()?.View
+                ?? throw new InvalidOperationException("MonoGame did not create an iOS view.");
+            if (statusWindow.WindowScene is { } scene && gameWindow.WindowScene != scene)
+                gameWindow.WindowScene = scene;
+            gameWindow.Frame = landscapeBounds;
+            gameView.Frame = gameWindow.Bounds;
             music = new IosMusic(session);
+            Window = gameWindow;
             session.Run();
+            // Lay out the OpenGL view again now that MonoGame has initialized its graphics device.
+            gameWindow.Frame = landscapeBounds;
+            gameView.Frame = gameWindow.Bounds;
+            gameView.SetNeedsLayout();
+            gameWindow.LayoutIfNeeded();
+            gameView.LayoutIfNeeded();
+            session.Record($"iOS window {gameWindow.Bounds.Width}x{gameWindow.Bounds.Height}, " +
+                $"view {gameView.Bounds.Width}x{gameView.Bounds.Height} points.");
             ResumeInputAndAudio();
+            statusWindow.Hidden = true;
+            startupStatus = null;
         }
         catch (Exception error)
         {
+            gameplayOrientation = false;
             music?.Dispose();
             music = null;
             DisposeAccelerometer();
             session?.Dispose();
             session = null;
             LogStartupError(error, logPath);
-            ShowStatus("The original game could not start. See game.log in the app’s Documents.");
+            Window = statusWindow;
+            statusWindow.MakeKeyAndVisible();
+            AfterDismissal(GetStartupStatus(), () =>
+                ShowStatus("The original game could not start. See game.log in the app’s Documents."));
         }
     }
 
@@ -429,61 +560,99 @@ public sealed class AppDelegate : UIApplicationDelegate
         return startupStatus;
     }
 
+    private sealed class LandscapeLaunch : UIViewController
+    {
+        public override void LoadView() => View = new UIView { BackgroundColor = UIColor.SystemBackground };
+
+        public override UIInterfaceOrientationMask GetSupportedInterfaceOrientations() => UIInterfaceOrientationMask.Landscape;
+
+        public override UIInterfaceOrientation PreferredInterfaceOrientationForPresentation() => UIInterfaceOrientation.LandscapeRight;
+    }
+
     private sealed class StartupStatus : UIViewController
     {
-        private readonly UILabel label = new() { Lines = 0, TextAlignment = UITextAlignment.Center };
-        private readonly UIStackView chooseButtons = new() { Spacing = 16, Distribution = UIStackViewDistribution.FillEqually };
-        private readonly UIStackView importButtons = new() { Spacing = 16, Distribution = UIStackViewDistribution.FillEqually };
+        private readonly UILabel label = new()
+        {
+            Lines = 0,
+            TextAlignment = UITextAlignment.Center,
+            Font = UIFont.GetPreferredFontForTextStyle(UIFontTextStyle.Subheadline),
+            AdjustsFontForContentSizeCategory = true
+        };
+        private readonly UIStackView buttons = new() { Spacing = 8, Distribution = UIStackViewDistribution.FillEqually };
 
         public override void ViewDidLoad()
         {
             base.ViewDidLoad();
             var view = View!;
             view.BackgroundColor = UIColor.SystemBackground;
+            var scroll = new UIScrollView
+            {
+                ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never,
+                TranslatesAutoresizingMaskIntoConstraints = false
+            };
             var stack = new UIStackView
             {
                 Axis = UILayoutConstraintAxis.Vertical,
-                Spacing = 16,
+                Spacing = 8,
                 TranslatesAutoresizingMaskIntoConstraints = false
             };
             stack.AddArrangedSubview(label);
-            stack.AddArrangedSubview(chooseButtons);
-            stack.AddArrangedSubview(importButtons);
-            view.AddSubview(stack);
+            stack.AddArrangedSubview(buttons);
+            scroll.AddSubview(stack);
+            view.AddSubview(scroll);
             var area = view.SafeAreaLayoutGuide;
+            var content = scroll.ContentLayoutGuide;
+            var frame = scroll.FrameLayoutGuide;
+            var fillViewport = content.HeightAnchor.ConstraintEqualTo(frame.HeightAnchor);
+            fillViewport.Priority = (float)UILayoutPriority.DefaultLow;
             NSLayoutConstraint.ActivateConstraints([
-                stack.CenterYAnchor.ConstraintEqualTo(area.CenterYAnchor),
-                stack.LeadingAnchor.ConstraintEqualTo(area.LeadingAnchor, 24),
-                stack.TrailingAnchor.ConstraintEqualTo(area.TrailingAnchor, -24)
+                scroll.TopAnchor.ConstraintEqualTo(area.TopAnchor),
+                scroll.BottomAnchor.ConstraintEqualTo(area.BottomAnchor),
+                scroll.LeadingAnchor.ConstraintEqualTo(area.LeadingAnchor),
+                scroll.TrailingAnchor.ConstraintEqualTo(area.TrailingAnchor),
+                content.WidthAnchor.ConstraintEqualTo(frame.WidthAnchor),
+                content.HeightAnchor.ConstraintGreaterThanOrEqualTo(frame.HeightAnchor),
+                fillViewport,
+                stack.CenterYAnchor.ConstraintEqualTo(content.CenterYAnchor),
+                stack.TopAnchor.ConstraintGreaterThanOrEqualTo(content.TopAnchor, 24),
+                stack.LeadingAnchor.ConstraintEqualTo(content.LeadingAnchor, 24),
+                stack.TrailingAnchor.ConstraintEqualTo(content.TrailingAnchor, -24)
             ]);
+        }
+
+        public override void ViewWillLayoutSubviews()
+        {
+            base.ViewWillLayoutSubviews();
+            var width = View!.SafeAreaLayoutGuide.LayoutFrame.Width;
+            var axis = width < 560 ? UILayoutConstraintAxis.Vertical : UILayoutConstraintAxis.Horizontal;
+            if (buttons.Axis != axis)
+                buttons.Axis = axis;
         }
 
         public void Show(string? message, params (string Title, Action? Run)[] actions)
         {
             label.Text = message;
-            ShowButtons(chooseButtons, actions.Take(2));
-            ShowButtons(importButtons, actions.Skip(2));
-        }
-
-        private static void ShowButtons(UIStackView row, IEnumerable<(string Title, Action? Run)> actions)
-        {
-            foreach (var button in row.ArrangedSubviews)
+            label.Hidden = string.IsNullOrEmpty(message);
+            foreach (var button in buttons.ArrangedSubviews)
             {
-                row.RemoveArrangedSubview(button);
+                buttons.RemoveArrangedSubview(button);
                 button.RemoveFromSuperview();
                 button.Dispose();
             }
             foreach (var (title, run) in actions)
             {
                 var button = UIButton.FromType(UIButtonType.System);
-                button.SetTitle(title, UIControlState.Normal);
+                var style = UIButtonConfiguration.GrayButtonConfiguration;
+                style.Title = title;
+                style.TitleLineBreakMode = UILineBreakMode.WordWrap;
+                button.Configuration = style;
                 button.Enabled = run is not null;
                 button.HeightAnchor.ConstraintGreaterThanOrEqualTo(44).Active = true;
                 if (run is not null)
                     button.TouchUpInside += (_, _) => run();
-                row.AddArrangedSubview(button);
+                buttons.AddArrangedSubview(button);
             }
-            row.Hidden = row.ArrangedSubviews.Length == 0;
+            buttons.Hidden = actions.Length == 0;
         }
     }
 }

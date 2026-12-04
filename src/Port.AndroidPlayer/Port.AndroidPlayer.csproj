@@ -6,7 +6,7 @@
     <ApplicationId>org.ilomilo.recompilation</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
     <ApplicationVersion>17</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>$(IlomiloReleaseVersion)</ApplicationDisplayVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
@@ -21,6 +21,8 @@
     <AndroidSdkBuildToolsVersion>36.1.0</AndroidSdkBuildToolsVersion>
     <IlomiloAndroidAudioAbi Condition="'$(RuntimeIdentifier)' == 'android-arm64'">arm64-v8a</IlomiloAndroidAudioAbi>
     <IlomiloAndroidAudioAbi Condition="'$(RuntimeIdentifier)' == 'android-x64'">x86_64</IlomiloAndroidAudioAbi>
+    <IlomiloAndroidPackageArch Condition="'$(RuntimeIdentifier)' == 'android-arm64'">arm64</IlomiloAndroidPackageArch>
+    <IlomiloAndroidPackageArch Condition="'$(RuntimeIdentifier)' == 'android-x64'">x64</IlomiloAndroidPackageArch>
     <IlomiloAndroidAudioDir>$(MSBuildProjectDirectory)/../../out/android-wma/$(RuntimeIdentifier)</IlomiloAndroidAudioDir>
   </PropertyGroup>
   <ItemGroup>
@@ -50,5 +52,13 @@
                          Condition="'%(ReferencePath.Filename)' == 'MonoGame.Framework' And '%(ReferencePath.Extension)' == '.dll'" />
       <AndroidAsset Include="@(_IlomiloImportAbi)" Link="Preparation/Abi/%(Filename)%(Extension)" />
     </ItemGroup>
+  </Target>
+  <Target Name="ExportIlomiloApk" AfterTargets="_Sign"
+          Condition="'$(Configuration)' == 'Release' And '$(AndroidPackageFormat)' == 'apk' And '$(IlomiloAndroidPackageArch)' != ''">
+    <PropertyGroup>
+      <_IlomiloApkExport>$([System.IO.Path]::Combine('$(OutDir)', 'ilomilo-$(ApplicationDisplayVersion)-$(IlomiloAndroidPackageArch)-android.apk'))</_IlomiloApkExport>
+    </PropertyGroup>
+    <Copy SourceFiles="$(ApkFileSigned)" DestinationFiles="$(_IlomiloApkExport)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="ilomilo release package $(_IlomiloApkExport)" />
   </Target>
 </Project>

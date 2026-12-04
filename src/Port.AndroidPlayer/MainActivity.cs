@@ -11,6 +11,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Port.Bridge;
 using Port.Host;
 using Port.Prepare;
+using Configuration = Android.Content.Res.Configuration;
 
 namespace Port.AndroidPlayer;
 
@@ -18,7 +19,7 @@ namespace Port.AndroidPlayer;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.KeyboardHidden |
         ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize |
         ConfigChanges.Density | ConfigChanges.UiMode,
-    ScreenOrientation = ScreenOrientation.SensorLandscape)]
+    ScreenOrientation = ScreenOrientation.User)]
 public sealed class MainActivity : AndroidGameActivity
 {
     private const int PickXap = 101;
@@ -31,6 +32,7 @@ public sealed class MainActivity : AndroidGameActivity
     private bool active;
     private bool loopStarted;
     private Action? startWhenActive;
+    private TaskCompletionSource? landscapeReady;
     private bool preparing;
     private int pickerRequest;
     private string importMessage = StartupPackages.MissingXap;
@@ -51,7 +53,10 @@ public sealed class MainActivity : AndroidGameActivity
         importer = new AndroidImport(Assets!, files, documents);
         pickerRequest = state?.GetInt(nameof(pickerRequest)) ?? 0;
         if (pickerRequest == 0)
+        {
+            SetContentView(new View(this));
             _ = PrepareGame();
+        }
         else
             ShowStatus("Waiting for the selected file…");
     }
@@ -82,19 +87,20 @@ public sealed class MainActivity : AndroidGameActivity
         }
     }
 
-    private async Task PrepareGame(bool useSelection = false)
+    private async Task PrepareGame(string? message = null, bool useSelection = false)
     {
         if (session is not null || preparing || pickerRequest != 0)
             return;
         preparing = true;
-        ShowStatus(useSelection ? "Preparing ilomilo…" : "Checking Documents…");
+        if (message is not null)
+            ShowStatus(message);
         try
         {
             var (game, upgrades) = await Task.Run(() => importer.Prepare(useSelection,
-                message => RunOnUiThread(() =>
+                status => RunOnUiThread(() =>
                 {
                     if (!IsFinishing && !IsDestroyed)
-                        ShowStatus(message);
+                        ShowStatus(status);
                 })));
             if (IsFinishing || IsDestroyed)
                 return;
@@ -131,13 +137,13 @@ public sealed class MainActivity : AndroidGameActivity
         ShowStatus(packages.DescribeSelections(message, selectedDonorName),
             ("Choose XAP", () => PickPackage(PickXap)),
             ("Choose Textures", () => PickPackage(PickDonor)),
-            ("Rescan Documents", () => _ = PrepareGame()),
-            ("Begin Import", packages.SelectedXap is null ? null : () => _ = PrepareGame(useSelection: true)));
+            ("Rescan Documents", () => _ = PrepareGame("Checking Documents…")),
+            ("Begin Import", packages.SelectedXap is null ? null : () => _ = PrepareGame("Preparing ilomilo…", useSelection: true)));
     }
 
     private void PickPackage(int request)
     {
-        if (pickerRequest != 0)
+        if (preparing || pickerRequest != 0)
             return;
         using var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
@@ -206,13 +212,13 @@ public sealed class MainActivity : AndroidGameActivity
     {
         if (game.Xap is not { } xap)
         {
-            StartGame(game, upgrades);
+            _ = StartInLandscape(game, upgrades);
             return;
         }
         using var prompt = new AlertDialog.Builder(this);
         prompt.SetTitle("Delete the imported XAP?");
         prompt.SetMessage($"You can delete {Path.GetFileName(xap.Path)} from the app’s Documents folder.");
-        prompt.SetNegativeButton("Keep XAP", (_, _) => StartGame(game, upgrades));
+        prompt.SetNegativeButton("Keep XAP", (_, _) => _ = StartInLandscape(game, upgrades));
         prompt.SetPositiveButton("Delete XAP", (_, _) =>
         {
             try
@@ -223,10 +229,10 @@ public sealed class MainActivity : AndroidGameActivity
             {
                 LogStartupError(error, Path.Combine(FilesDir!.AbsolutePath, "game.log"));
                 ShowImportFailure("Couldn’t delete the XAP", "You can remove it later from the Documents folder.",
-                    () => StartGame(game, upgrades));
+                    () => _ = StartInLandscape(game, upgrades));
                 return;
             }
-            StartGame(game, upgrades);
+            _ = StartInLandscape(game, upgrades);
         });
         prompt.SetCancelable(false);
         prompt.Show();
@@ -240,6 +246,35 @@ public sealed class MainActivity : AndroidGameActivity
         prompt.SetPositiveButton("Continue", (_, _) => continueStartup());
         prompt.SetCancelable(false);
         prompt.Show();
+    }
+
+    private async Task StartInLandscape(StagedGame prepared, EnhancedTextures upgrades)
+    {
+        if (!resumed || !focused)
+        {
+            startWhenActive = () => _ = StartInLandscape(prepared, upgrades);
+            return;
+        }
+
+        if (Resources?.Configuration?.Orientation == Android.Content.Res.Orientation.Portrait && !IsInMultiWindowMode)
+            landscapeReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        RequestedOrientation = ScreenOrientation.SensorLandscape;
+        if (landscapeReady is { } rotation)
+        {
+            // Some Android windowing modes ignore orientation requests.
+            await Task.WhenAny(rotation.Task, Task.Delay(TimeSpan.FromSeconds(1)));
+            landscapeReady = null;
+        }
+
+        if (!IsFinishing && !IsDestroyed)
+            StartGame(prepared, upgrades);
+    }
+
+    public override void OnConfigurationChanged(Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if (newConfig.Orientation == Android.Content.Res.Orientation.Landscape)
+            landscapeReady?.TrySetResult();
     }
 
     private void StartGame(StagedGame prepared, EnhancedTextures upgrades)
@@ -305,6 +340,7 @@ public sealed class MainActivity : AndroidGameActivity
         session = null;
         active = false;
         loopStarted = false;
+        RequestedOrientation = ScreenOrientation.User;
         LogStartupError(error, log);
         ShowStatus("ilomilo could not start. See game.log in the app’s storage.", ("Retry", () => _ = PrepareGame()));
     }
@@ -326,9 +362,10 @@ public sealed class MainActivity : AndroidGameActivity
     {
         var status = new LinearLayout(this) { Orientation = Orientation.Vertical };
         status.SetGravity(GravityFlags.Center);
-        status.SetPadding(24, 24, 24, 24);
+        var padding = (int)Math.Round(24 * (Resources?.DisplayMetrics?.Density ?? 1));
+        status.SetPadding(padding, padding, padding, padding);
         status.AddView(new TextView(this) { Text = message, Gravity = GravityFlags.Center });
-        var buttons = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var buttons = new ImportButtons(this);
         foreach (var (title, run) in actions)
         {
             var button = new Button(this) { Text = title, Enabled = run is not null };
@@ -340,6 +377,27 @@ public sealed class MainActivity : AndroidGameActivity
         var scroll = new ScrollView(this) { FillViewport = true };
         scroll.AddView(status);
         SetContentView(scroll);
+    }
+
+    private sealed class ImportButtons(Context context) : LinearLayout(context)
+    {
+        protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+        {
+            var density = Resources?.DisplayMetrics?.Density ?? 1;
+            var narrow = View.MeasureSpec.GetSize(widthMeasureSpec) < 512 * density;
+            var axis = narrow ? Orientation.Vertical : Orientation.Horizontal;
+            if (Orientation != axis)
+            {
+                Orientation = axis;
+                for (var index = 0; index < ChildCount; index++)
+                {
+                    var layout = (LinearLayout.LayoutParams)GetChildAt(index)!.LayoutParameters!;
+                    layout.Width = narrow ? ViewGroup.LayoutParams.MatchParent : 0;
+                    layout.Weight = narrow ? 0 : 1;
+                }
+            }
+            base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
     }
 
     private void ActivityResumed(object? sender, EventArgs args)
@@ -437,6 +495,7 @@ public sealed class MainActivity : AndroidGameActivity
         Paused -= ActivityPaused;
         resumed = false;
         startWhenActive = null;
+        landscapeReady?.TrySetCanceled();
         UpdateActivation();
         music?.Dispose();
         music = null;

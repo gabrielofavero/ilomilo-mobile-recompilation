@@ -22,11 +22,17 @@ dotnet build src/Port.AndroidPlayer -c Debug -r $rid -p:RestoreLockedMode=true "
 
 The SDK resolves the CoreCLR runtime pack for the selected RID. Build 8 used the same runtime through an explicit build option.
 
+Build with `-c Release` to export the signed APK as `ilomilo-1.0.0-arm64-android.apk` or `ilomilo-1.0.0-x64-android.apk` in the SDK output directory for that RID.
+
 ## First-launch import
 
 When the app cannot find a playable XAP, tap **Choose XAP** and select the verified ilomilo v1.2.0.0 XAP. **Choose Textures** accepts the ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package. Starting with build 15, you can select these files in either order and start the import with **Begin Import**. Android converts the 12 original WMA tracks and any supported enhanced songs to PCM WAV. The same optional packages can also supply enhanced textures and sound effects.
 
+The importer follows Android’s rotation setting, stacks its buttons in narrow windows, and opens the system document picker. The game requests landscape when it starts. Android can override its orientation in some windowing modes. [Android activity orientation](https://developer.android.com/reference/android/app/Activity#setRequestedOrientation(int))
+
 To use the directory scan, put the XAP and any optional packages directly in `Android/data/org.ilomilo.recompilation/files/Documents/` and tap **Rescan Documents**. A Documents XAP offers **Keep XAP** and **Delete XAP** after import. A file selected through the picker stays in its original location. Further launches load installed content from app storage and offer any new enhancements found in Documents.
+
+The app checks for enhancements silently at startup. If it finds new upgrades, it offers to import them before the game starts.
 
 Build 16 applies the same four main-menu patches to on-device imports as developer-staged Android payloads. They remove the X icon and suppress the quit action, confirmation, and Back shortcut. Imports created by earlier builds require a fresh XAP import to apply these patches.
 

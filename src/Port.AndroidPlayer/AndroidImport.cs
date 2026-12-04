@@ -53,7 +53,6 @@ internal sealed class AndroidImport(AssetManager assets, string files, string do
         if (selectedXap is not null)
             Packages.ClearXap();
 
-        status("Checking for enhanced content…");
         var upgrades = EnhancedTextures.Inspect(documents, files, game.Payload, ConvertDonorAudio,
             ConvertDonorAudio, Packages.SelectedDonor, MusicExtension);
         if (game.FirstImport || useSelection)

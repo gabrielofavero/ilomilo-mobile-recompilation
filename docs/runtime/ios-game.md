@@ -17,7 +17,15 @@ dotnet build src/Port.IosGame -c Release -r ios-arm64 -p:RestoreLockedMode=true 
   -p:EnableCodeSigning=false -p:BuildIpa=true
 ```
 
-Sign and install `out/builds/ios/ilomilo.ipa` through the [existing Sideloadly workflow](../foundation/smoke-hosts.md#ios-arm64). Copy your original ilomilo v1.2.0.0 XAP to **Files → On My iPhone → ilomilo** or use the installed bundle identifier to copy it via Xcode. The app accepts any filename with a `.xap` extension and expects one XAP in Documents.
+The Release build exports `out/builds/ios/ilomilo-1.0.0-arm64-ios.ipa` for sideloading. Sign and install it through the existing Sideloadly workflow. [iOS installation](../foundation/smoke-hosts.md#ios-arm64)
+
+## First-launch import
+
+Tap **Choose XAP** to select the verified ilomilo v1.2.0.0 XAP in Files. **Choose Textures** accepts one optional ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package. You can choose the files in either order. Tap **Begin Import** once the XAP is selected. The app verifies the input packages and leaves the original files where you chose them.
+
+The importer rotates between portrait and landscape. Files opens full-screen and the buttons stack when space is limited. Gameplay starts in landscape and supports both landscape orientations.
+
+To use the folder scan, put one `.xap` and any optional packages directly in **Files → On My iPhone** or **On My iPad → ilomilo**, then tap **Rescan Documents**. You can also copy the XAP into Documents via Xcode.
 
 ```sh
 xcrun devicectl device copy to --device "$game_device" --domain-type appDataContainer \
@@ -25,11 +33,11 @@ xcrun devicectl device copy to --device "$game_device" --domain-type appDataCont
   --destination Documents/Import.xap
 ```
 
-Open ilomilo and wait for the first import to finish. If no playable XAP is installed or found in Documents, tap **Choose XAP** to select it in Files, or copy it into the app’s folder and tap **Rescan Documents**. Starting with build 27, you can select the XAP and use **Choose Textures** for an optional PC ZIP or Xbox 360 package before tapping **Begin Import**. The app verifies each selected package, rewrites the assemblies for its bundled runtime, extracts the content, and converts the music and cubemap. For a Documents import, choose **Delete XAP** or **Keep XAP** to start the game. A file selected in the picker stays in its original location.
+The app rewrites the assemblies for its bundled runtime, extracts the content, and converts the music and cubemap. After a folder scan import, choose **Keep XAP** or **Delete XAP** to start the game.
 
 Later launches reuse the prepared files under Application Support. `Documents/game.log` records `new XAP import` on the first launch and `cached XAP` on later launches. Existing installations can still open content already staged by an older build. Saves remain in their separate Application Support directory.
 
-Put the verified ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package in the same Files folder to add optional upgrades. On a fresh install, the first XAP import automatically applies every available supported upgrade. On an existing install, the app checks for missing upgrades before starting the game. Tap **Import** to apply them or **Not Now** to play with your installed assets. A donor left in the folder can be offered again. Imported assets survive removal of their source files. [Enhanced assets plan](../plans/finished/2026-11-27-optional-enhanced-textures.md)
+Put the verified ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package in the same Files folder to add optional upgrades. On a fresh install, the first XAP import automatically applies every available supported upgrade. On an existing install, the app silently checks for missing upgrades before starting the game. If the app finds an upgrade, tap **Import** to apply it or **Not Now** to play with your installed assets. A donor left in the folder can be offered again. Imported assets survive removal of their source files. [Enhanced assets plan](../plans/finished/2026-11-27-optional-enhanced-textures.md)
 
 The Windows ZIP supplies 41 textures, six songs, and eight sound effects. The Xbox 360 base package supplies 33 textures, six songs, and the same eight effects. Autumn Tale adds two textures and the Autumn Attic track. The Windows ZIP has six 128×128 achievement icons. If multiple donors offer the same upgrade before it is installed, the Windows ZIP takes priority. Previously imported songs remain available after updating the app or removing the donor files.
 
@@ -63,6 +71,7 @@ The iOS host renders at the viewport’s native pixel resolution for every insta
 
 ## Validation
 
+- Build 29 packages the unsigned iOS 1.0 importer for ARM64. The IPA passed the archive and bundle audit. Offline checks with the bundled iOS assemblies passed XAP and donor selection, invalid-file recovery, Documents import, AAC and enhanced audio conversion, and cached reload. The full-screen Files picker and rotation still need on-device validation. [Build 29 validation](../../out/ios-game-device-validation.log)
 - Build 22 passed file-based checks for fresh PC and Xbox texture imports and for repair of both faces from an older cache after removing the PC ZIP. The save and the other imported textures survived the repair. The unsigned ARM64 IPA passed package validation. On-device rendering of the repaired faces remains to be checked. [Build 22 validation](../../out/ios-game-device-validation.log)
 - Build 19 passed the iPhone 17 Simulator startup matrix, including first import, native prompt choices, a failed write and retry, and donor removal. The game opened the upgraded Ilo and Milo textures and all six enhanced song references. The corrected skybox atlas passed a replay of **Meet Up** at 2622×1206. The unsigned ARM64 IPA passed archive and bundle checks. Its SHA-256 is `83ef785e1c479c4a85bbae0a8009cde54db73ecf6012de74de286cb27aedc779`. [Simulator matrix](../../out/ios-enhanced-textures/matrix.log) · [Enhanced level](../../out/ios-enhanced-textures/cases/final-gameplay-5.png)
 - Build 18 passed the local donor import matrix with the verified PC and Xbox packages, including equivalent XNB output, incremental import, reload after source removal, and recovery after a failed write. The unsigned ARM64 IPA passed archive and bundle metadata checks. Its SHA-256 is `027c7424905827bbf483de4cad148569bcb327139b23ebbc1cb2cbb9f183ce70`. Native prompt and rendering verification are pending.

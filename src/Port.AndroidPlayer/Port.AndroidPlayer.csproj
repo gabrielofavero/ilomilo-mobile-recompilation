@@ -5,7 +5,7 @@
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ApplicationId>org.ilomilo.recompilation</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
-    <ApplicationVersion>17</ApplicationVersion>
+    <ApplicationVersion>21</ApplicationVersion>
     <ApplicationDisplayVersion>$(IlomiloReleaseVersion)</ApplicationDisplayVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>

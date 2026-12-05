@@ -32,6 +32,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private bool captured;
     private int updatesBeforeDraw;
     private bool drawingStartup;
+    private bool drawingSplash;
     private TimeSpan? originalFrameTime;
     private bool refreshSurface;
 
@@ -44,6 +45,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 
         var currentScreen = screen?.Invoke();
         drawingStartup = currentScreen is >= 3 and <= TitleScreen;
+        drawingSplash = currentScreen is >= 3 and < TitleScreen;
         if (drawingStartup || currentScreen is ResumeLevelLoadingScreen or MenuLoadingScreen
             or LevelLoadingScreen or FinishLoadingScreen)
         {
@@ -196,6 +198,8 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             device.Viewport = viewport;
             presenter!.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.LinearClamp);
             presenter.Draw(target!, Vector2.Zero, Color.White);
+            if (OperatingSystem.IsAndroid() && drawingSplash)
+                PresentSplashMargins(presenter, target!);
             presenter.End();
             if (Probing && seenEffects.Count != 0)
             {
@@ -219,6 +223,26 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             device.SamplerStates[0] = sampler;
             device.ScissorRectangle = scissor;
             previousTargets = null;
+        }
+    }
+
+    private void PresentSplashMargins(SpriteBatch batch, RenderTarget2D frame)
+    {
+        var width = frame.Width;
+        var height = frame.Height;
+        var x = (int)MathF.Ceiling(canvas.UiOrigin.X * renderScale.X);
+        var y = (int)MathF.Ceiling(canvas.UiOrigin.Y * renderScale.Y);
+        // Extend the rendered splash background so the margins also follow its fades.
+        var corner = new Rectangle(Math.Min(x + 2, width - 1), Math.Min(y + 2, height - 1), 1, 1);
+        if (x > 0)
+        {
+            batch.Draw(frame, new Rectangle(0, 0, x, height), corner, Color.White);
+            batch.Draw(frame, new Rectangle(width - x, 0, x, height), corner, Color.White);
+        }
+        if (y > 0)
+        {
+            batch.Draw(frame, new Rectangle(x, 0, width - 2 * x, y), corner, Color.White);
+            batch.Draw(frame, new Rectangle(x, height - y, width - 2 * x, y), corner, Color.White);
         }
     }
 

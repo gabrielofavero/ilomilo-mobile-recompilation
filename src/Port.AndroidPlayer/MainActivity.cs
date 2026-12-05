@@ -15,11 +15,8 @@ using Configuration = Android.Content.Res.Configuration;
 
 namespace Port.AndroidPlayer;
 
-[Activity(MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.KeyboardHidden |
-        ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize |
-        ConfigChanges.Density | ConfigChanges.UiMode,
-    ScreenOrientation = ScreenOrientation.User)]
+// Keep the existing Android component name declared in AndroidManifest.xml.
+[Activity(Name = "crc643acfa217f08e6133.MainActivity")]
 public sealed class MainActivity : AndroidGameActivity
 {
     private const int PickXap = 101;
@@ -31,8 +28,10 @@ public sealed class MainActivity : AndroidGameActivity
     private bool focused;
     private bool active;
     private bool loopStarted;
-    private Action? startWhenActive;
-    private TaskCompletionSource? landscapeReady;
+    private Action? startWhenLandscape;
+    private Action<bool>? setGamePlatformActive;
+    private FrameLayout? gameContainer;
+    private TextView? landscapeNotice;
     private bool preparing;
     private int pickerRequest;
     private string importMessage = StartupPackages.MissingXap;
@@ -212,13 +211,13 @@ public sealed class MainActivity : AndroidGameActivity
     {
         if (game.Xap is not { } xap)
         {
-            _ = StartInLandscape(game, upgrades);
+            StartInLandscape(game, upgrades);
             return;
         }
         using var prompt = new AlertDialog.Builder(this);
         prompt.SetTitle("Delete the imported XAP?");
         prompt.SetMessage($"You can delete {Path.GetFileName(xap.Path)} from the app’s Documents folder.");
-        prompt.SetNegativeButton("Keep XAP", (_, _) => _ = StartInLandscape(game, upgrades));
+        prompt.SetNegativeButton("Keep XAP", (_, _) => StartInLandscape(game, upgrades));
         prompt.SetPositiveButton("Delete XAP", (_, _) =>
         {
             try
@@ -229,10 +228,10 @@ public sealed class MainActivity : AndroidGameActivity
             {
                 LogStartupError(error, Path.Combine(FilesDir!.AbsolutePath, "game.log"));
                 ShowImportFailure("Couldn’t delete the XAP", "You can remove it later from the Documents folder.",
-                    () => _ = StartInLandscape(game, upgrades));
+                    () => StartInLandscape(game, upgrades));
                 return;
             }
-            _ = StartInLandscape(game, upgrades);
+            StartInLandscape(game, upgrades);
         });
         prompt.SetCancelable(false);
         prompt.Show();
@@ -248,43 +247,42 @@ public sealed class MainActivity : AndroidGameActivity
         prompt.Show();
     }
 
-    private async Task StartInLandscape(StagedGame prepared, EnhancedTextures upgrades)
+    private void StartInLandscape(StagedGame prepared, EnhancedTextures upgrades)
     {
-        if (!resumed || !focused)
+        startWhenLandscape = () => StartGame(prepared, upgrades);
+        var container = new FrameLayout(this);
+        var notice = new TextView(this)
         {
-            startWhenActive = () => _ = StartInLandscape(prepared, upgrades);
-            return;
-        }
-
-        if (Resources?.Configuration?.Orientation == Android.Content.Res.Orientation.Portrait && !IsInMultiWindowMode)
-            landscapeReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Gravity = GravityFlags.Center,
+            Text = "Rotate your device or widen the window to play ilomilo.",
+            Clickable = true
+        };
+        notice.SetBackgroundColor(Android.Graphics.Color.Black);
+        notice.SetTextColor(Android.Graphics.Color.White);
+        container.AddView(notice, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        landscapeNotice = notice;
+        gameContainer = container;
+        container.LayoutChange += GameLayoutChanged;
+        SetContentView(container);
         RequestedOrientation = ScreenOrientation.SensorLandscape;
-        if (landscapeReady is { } rotation)
-        {
-            // Some Android windowing modes ignore orientation requests.
-            await Task.WhenAny(rotation.Task, Task.Delay(TimeSpan.FromSeconds(1)));
-            landscapeReady = null;
-        }
+        UpdateActivation();
+    }
 
-        if (!IsFinishing && !IsDestroyed)
-            StartGame(prepared, upgrades);
+    private void GameLayoutChanged(object? sender, View.LayoutChangeEventArgs args)
+    {
+        // Add the MonoGame surface after the container's layout pass has finished.
+        gameContainer?.Post(UpdateActivation);
     }
 
     public override void OnConfigurationChanged(Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
-        if (newConfig.Orientation == Android.Content.Res.Orientation.Landscape)
-            landscapeReady?.TrySetResult();
+        UpdateActivation();
     }
 
     private void StartGame(StagedGame prepared, EnhancedTextures upgrades)
     {
-        if (!resumed || !focused)
-        {
-            startWhenActive = () => StartGame(prepared, upgrades);
-            return;
-        }
-
         var files = FilesDir!.AbsolutePath;
         var log = Path.Combine(files, "game.log");
         try
@@ -308,15 +306,35 @@ public sealed class MainActivity : AndroidGameActivity
             var graphics = session.Game.Services.GetService<IGraphicsDeviceManager>() as GraphicsDeviceManager
                 ?? throw new InvalidOperationException("The prepared game did not create a graphics device manager.");
             graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
+            var container = gameContainer!;
+            graphics.PreferredBackBufferWidth = container.Width;
+            graphics.PreferredBackBufferHeight = container.Height;
             var view = session.Game.Services.GetService<View>() as MonoGameAndroidGameView
                 ?? throw new InvalidOperationException("MonoGame did not create an Android view.");
-            SetContentView(view);
+            var appliedSize = Point.Zero;
+            view.RenderFrame += (_, _) =>
+            {
+                if (!active || graphics.GraphicsDevice is null)
+                    return;
+                // Apply the surface size once EGL is current. Android can resize the view during startup.
+                var size = new Point(view.Width, view.Height);
+                if (size.Y <= 0 || size.X <= size.Y || size == appliedSize)
+                    return;
+                appliedSize = size;
+                graphics.PreferredBackBufferWidth = size.X;
+                graphics.PreferredBackBufferHeight = size.Y;
+                graphics.ApplyChanges();
+            };
+            SetGameFullscreen(true);
+            container.AddView(view, 0, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
             // MonoGame's platform was created after the activity's Resume event.
             var platform = typeof(Game).GetField("Platform", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?.GetValue(session.Game) ?? throw new InvalidOperationException("MonoGame did not create an Android platform.");
             var isActive = platform.GetType().GetProperty(nameof(Game.IsActive))
                 ?? throw new MissingMemberException(platform.GetType().FullName, nameof(Game.IsActive));
-            isActive.SetValue(platform, true);
+            setGamePlatformActive = value => isActive.SetValue(platform, value);
+            setGamePlatformActive(true);
             view.Resume();
             session.Record("Starting the MonoGame loop.");
             session.Run();
@@ -340,6 +358,8 @@ public sealed class MainActivity : AndroidGameActivity
         session = null;
         active = false;
         loopStarted = false;
+        RemoveGameContainer();
+        SetGameFullscreen(false);
         RequestedOrientation = ScreenOrientation.User;
         LogStartupError(error, log);
         ShowStatus("ilomilo could not start. See game.log in the app’s storage.", ("Retry", () => _ = PrepareGame()));
@@ -433,13 +453,20 @@ public sealed class MainActivity : AndroidGameActivity
 
     private void UpdateActivation()
     {
-        var shouldActivate = resumed && focused;
-        if (shouldActivate && startWhenActive is { } start)
+        if (gameContainer is not { } container)
+            return;
+
+        var landscape = container.Width > container.Height && container.Height > 0 &&
+            (IsInMultiWindowMode || FullscreenDisplayIsLandscape());
+        landscapeNotice!.Visibility = landscape ? ViewStates.Gone : ViewStates.Visible;
+        var shouldActivate = resumed && focused && landscape && !IsFinishing && !IsDestroyed;
+        if (shouldActivate && startWhenLandscape is { } start)
         {
-            startWhenActive = null;
+            startWhenLandscape = null;
             start();
             return;
         }
+        setGamePlatformActive?.Invoke(shouldActivate);
         if (session is null || !loopStarted || shouldActivate == active)
             return;
         active = shouldActivate;
@@ -458,6 +485,59 @@ public sealed class MainActivity : AndroidGameActivity
             accelerometer?.SetActive(false);
             session.DispatchLifecycle(LifecycleEvent.Deactivate);
         }
+    }
+
+    private bool FullscreenDisplayIsLandscape()
+    {
+        // Android can letterbox a landscape activity within a portrait fullscreen window.
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            var bounds = WindowManager!.MaximumWindowMetrics.Bounds;
+            return bounds.Width() > bounds.Height();
+        }
+
+        var displaySize = new Android.Graphics.Point();
+#pragma warning disable CA1422, CS0618 // Android 7–10 have no window metrics API.
+        WindowManager!.DefaultDisplay!.GetRealSize(displaySize);
+#pragma warning restore CA1422, CS0618
+        return displaySize.X > displaySize.Y;
+    }
+
+    private void RemoveGameContainer()
+    {
+        if (gameContainer is { } container)
+            container.LayoutChange -= GameLayoutChanged;
+        gameContainer = null;
+        landscapeNotice = null;
+        startWhenLandscape = null;
+        setGamePlatformActive = null;
+    }
+
+    private void SetGameFullscreen(bool fullscreen)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            if (Window?.InsetsController is not { } controller)
+                return;
+
+            var bars = WindowInsets.Type.SystemBars();
+            if (fullscreen)
+            {
+                controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+                controller.Hide(bars);
+            }
+            else
+                controller.Show(bars);
+            return;
+        }
+
+#pragma warning disable CA1422, CS0618 // Android 7–10 use the legacy immersive flags.
+        if (Window?.DecorView is { } decor)
+            decor.SystemUiVisibility = fullscreen
+                ? (StatusBarVisibility)(SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation | SystemUiFlags.ImmersiveSticky |
+                    SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable)
+                : StatusBarVisibility.Visible;
+#pragma warning restore CA1422, CS0618
     }
 
     private static Rectangle ReadSafeArea(Game game, Viewport viewport)
@@ -494,9 +574,8 @@ public sealed class MainActivity : AndroidGameActivity
         Resumed -= ActivityResumed;
         Paused -= ActivityPaused;
         resumed = false;
-        startWhenActive = null;
-        landscapeReady?.TrySetCanceled();
         UpdateActivation();
+        RemoveGameContainer();
         music?.Dispose();
         music = null;
         accelerometer?.Dispose();

@@ -14,8 +14,14 @@ typedef struct {
 } QuestHand;
 
 typedef struct {
+    XrVector2f move, camera;
+    uint32_t pause, pick_up, switch_character;
+} QuestControls;
+
+typedef struct {
     XrActionSet set;
     XrAction poses[2], trigger;
+    XrAction thumbstick, pause, pick_up, switch_character;
     XrPath hands[QUEST_HANDS];
     XrSpace spaces[QUEST_HANDS][2];
 } QuestInput;
@@ -23,6 +29,6 @@ typedef struct {
 bool quest_input_create(QuestInput *input, XrInstance instance, XrSession session, bool touch_plus);
 void quest_input_destroy(QuestInput *input);
 void quest_input_locate(const QuestInput *input, XrSession session, XrSpace local,
-    XrTime time, QuestHand hands[QUEST_HANDS]);
+    XrTime time, QuestHand hands[QUEST_HANDS], QuestControls *controls);
 
 #endif

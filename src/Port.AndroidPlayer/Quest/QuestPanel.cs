@@ -10,16 +10,20 @@ internal readonly record struct QuestPanel(Quaternion Orientation, Vector3 Posit
     public const float Height = Width * (480f / 800f);
     private const float Distance = 2.2f;
 
-    public static QuestPanel InFront(Vector3 head, Quaternion rotation, bool upright)
+    public static QuestPanel InFront(Vector3 head, Quaternion rotation)
     {
-        if (upright)
+        var forward = Vector3.Transform(Vector3.Forward, rotation);
+        // Keep the panel centered on the gaze while removing head roll.
+        var yaw = MathF.Atan2(-forward.X, -forward.Z);
+        var horizontal = MathF.Sqrt(forward.X * forward.X + forward.Z * forward.Z);
+        if (horizontal < 0.0001f)
         {
-            var forward = Vector3.Transform(Vector3.Forward, rotation);
-            // World-fixed screens stay level even if opened while looking up or tilting.
-            var yaw = MathF.Atan2(-forward.X, -forward.Z);
-            rotation = Quaternion.CreateFromAxisAngle(Vector3.Up, yaw);
+            var right = Vector3.Transform(Vector3.Right, rotation);
+            yaw = MathF.Atan2(-right.Z, right.X);
         }
-        return new(rotation, head + Vector3.Transform(Vector3.Forward * Distance, rotation));
+        var pitch = MathF.Atan2(forward.Y, horizontal);
+        rotation = Quaternion.CreateFromYawPitchRoll(yaw, pitch, 0);
+        return new(rotation, head + forward * Distance);
     }
 
     public (Vector2? Point, float Distance) Intersect(Vector3 origin, Vector3 direction)

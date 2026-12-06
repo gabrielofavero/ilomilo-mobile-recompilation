@@ -13,9 +13,11 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include "quest_input.h"
+#include "quest_models.h"
 
 #define TAG "IlomiloQuest"
 #define EYE_COUNT 2
+#define EYE_RENDER_SCALE 1.25f
 #define XR_CHECK(call) xr_ok((call), #call)
 
 typedef struct {
@@ -30,11 +32,14 @@ typedef struct {
     float tan_x, tan_y;
     QuestHand hands[QUEST_HANDS];
     uint32_t focused;
+    int32_t scene_width, scene_height;
+    uint32_t recentered;
+    QuestControls controls;
 } SceneFrame;
 
 typedef struct {
-    XrPosef menu, hud;
-    uint32_t menu_texture, hud_texture, white_background;
+    XrPosef menu;
+    uint32_t menu_texture, white_background;
     float width, height, crop[4];
 } QuestUi;
 
@@ -46,14 +51,16 @@ typedef struct {
     XrSession session;
     XrSpace local, head_space;
     QuestInput input;
+    QuestModels models;
     Eye eyes[EYE_COUNT];
     XrView views[EYE_COUNT];
-    XrTime frame_time;
+    XrTime frame_time, recenter_time;
     SceneFrame frame;
-    bool running, focused, frame_open, touch_plus;
+    int32_t scene_width, scene_height, max_width, max_height;
+    bool running, focused, frame_open, touch_plus, recenter_pending;
     GLuint framebuffer, program, vao, vertices;
     GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay;
-    GLint object_rotation, object_position, shift, scale, tint, ui_crop;
+    GLint object_rotation, object_position, shift, scale, tint, ui_crop, model_color, model_style;
 } Quest;
 
 typedef struct {
@@ -133,6 +140,8 @@ static bool create_renderer(Quest *quest)
         "uniform vec2 centerFov;\n"
         "uniform int overlay;\n"
         "uniform vec4 uiCrop;\n"
+        "uniform vec4 modelColor;\n"
+        "uniform vec2 modelStyle;\n"
         "uniform vec3 tint;\n"
         "uniform sampler2D image;\n"
         "in vec2 uv;\n"
@@ -145,6 +154,13 @@ static bool create_renderer(Quest *quest)
         "    vec4 pixel = texture(image, uiCrop.xy + uv * uiCrop.zw);\n"
         "    if (pixel.a <= 0.0) discard;\n"
         "    color = vec4(linearize(clamp(pixel.rgb / pixel.a, 0.0, 1.0)) * pixel.a, pixel.a);\n"
+        "    return;\n"
+        "  }\n"
+        "  if (overlay == 3) {\n"
+        "    vec4 pixel = modelColor * (modelStyle.x > 0.5 ? texture(image, uv) : vec4(1.0));\n"
+        "    if (modelStyle.y >= 0.0 && pixel.a < modelStyle.y) discard;\n"
+        "    float alpha = modelStyle.y == -2.0 ? pixel.a : 1.0;\n"
+        "    color = vec4(pixel.rgb * alpha, alpha);\n"
         "    return;\n"
         "  }\n"
         "  if (overlay == 1) rgb = tint * uv.x;\n"
@@ -186,6 +202,8 @@ static bool create_renderer(Quest *quest)
     quest->scale = glGetUniformLocation(quest->program, "scale");
     quest->tint = glGetUniformLocation(quest->program, "tint");
     quest->ui_crop = glGetUniformLocation(quest->program, "uiCrop");
+    quest->model_color = glGetUniformLocation(quest->program, "modelColor");
+    quest->model_style = glGetUniformLocation(quest->program, "modelStyle");
 
     const float quad[] = {
         -1,-1,0,0,1,  1,-1,0,1,1,  1,1,0,1,0,
@@ -263,33 +281,43 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
     };
     if (!XR_CHECK(((PFN_xrInitializeLoaderKHR)loader)((const XrLoaderInitInfoBaseHeaderKHR *)&init)))
         return false;
-    const char *extensions[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
-        XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME};
-    uint32_t count = 0;
+    const char *extensions[4] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
+    uint32_t count = 0, enabled = 2, render_model_version = 0;
     if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, 0, &count, NULL)) && count) {
         XrExtensionProperties *available = calloc(count, sizeof *available);
         if (available) {
             for (uint32_t i = 0; i < count; i++)
                 available[i].type = XR_TYPE_EXTENSION_PROPERTIES;
             if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, count, &count, available)))
-                for (uint32_t i = 0; i < count; i++)
+                for (uint32_t i = 0; i < count; i++) {
                     if (!strcmp(available[i].extensionName, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME))
                         quest->touch_plus = true;
+                    if (!strcmp(available[i].extensionName, XR_FB_RENDER_MODEL_EXTENSION_NAME))
+                        render_model_version = available[i].extensionVersion;
+                }
             free(available);
         }
     }
+    if (quest->touch_plus)
+        extensions[enabled++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
+    if (render_model_version)
+        extensions[enabled++] = XR_FB_RENDER_MODEL_EXTENSION_NAME;
     XrInstanceCreateInfoAndroidKHR android = {
         .type = XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, .applicationVM = vm, .applicationActivity = activity
     };
     XrInstanceCreateInfo info = {
-        .type = XR_TYPE_INSTANCE_CREATE_INFO, .next = &android, .enabledExtensionCount = quest->touch_plus ? 3 : 2,
+        .type = XR_TYPE_INSTANCE_CREATE_INFO, .next = &android, .enabledExtensionCount = enabled,
         .enabledExtensionNames = extensions, .applicationInfo = {
-            .applicationName = "ilomilo Quest", .applicationVersion = 4, .apiVersion = XR_API_VERSION_1_0
+            .applicationName = "ilomilo Quest", .applicationVersion = 7, .apiVersion = XR_API_VERSION_1_0
         }
     };
     XrSystemGetInfo system_info = {.type = XR_TYPE_SYSTEM_GET_INFO, .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
-    return XR_CHECK(xrCreateInstance(&info, &quest->instance)) &&
-        XR_CHECK(xrGetSystem(quest->instance, &system_info, system));
+    if (!XR_CHECK(xrCreateInstance(&info, &quest->instance)) || !XR_CHECK(xrGetSystem(quest->instance, &system_info, system)))
+        return false;
+    quest_models_init(&quest->models, quest->instance, render_model_version);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Runtime controller model support: %s",
+        quest->models.load ? "XR_FB_render_model" : "unavailable");
+    return true;
 }
 
 static bool create_session(Quest *quest, XrSystemId system)
@@ -329,6 +357,11 @@ static bool create_session(Quest *quest, XrSystemId system)
         quest_input_create(&quest->input, quest->instance, quest->session, quest->touch_plus);
 }
 
+static int32_t limited_extent(float pixels, int32_t limit)
+{
+    return (int32_t)fminf(ceilf(pixels), (float)limit);
+}
+
 static bool create_swapchains(Quest *quest, XrSystemId system)
 {
     XrViewConfigurationView views[EYE_COUNT] = {
@@ -337,6 +370,14 @@ static bool create_swapchains(Quest *quest, XrSystemId system)
     uint32_t count;
     if (!XR_CHECK(xrEnumerateViewConfigurationViews(quest->instance, system,
             XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, EYE_COUNT, &count, views)) || count != EYE_COUNT)
+        return false;
+    GLint texture_limit, depth_limit, viewport_limit[2];
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &texture_limit);
+    glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &depth_limit);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport_limit);
+    quest->max_width = (int32_t)fminf((float)viewport_limit[0], fminf((float)texture_limit, (float)depth_limit));
+    quest->max_height = (int32_t)fminf((float)viewport_limit[1], fminf((float)texture_limit, (float)depth_limit));
+    if (quest->max_width < 1 || quest->max_height < 1)
         return false;
     if (!XR_CHECK(xrEnumerateSwapchainFormats(quest->session, 0, &count, NULL)) || !count)
         return false;
@@ -360,8 +401,10 @@ static bool create_swapchains(Quest *quest, XrSystemId system)
         return false;
     for (int i = 0; i < EYE_COUNT; i++) {
         Eye *eye = &quest->eyes[i];
-        eye->width = views[i].recommendedImageRectWidth;
-        eye->height = views[i].recommendedImageRectHeight;
+        float max_width = fminf((float)views[i].maxImageRectWidth, (float)quest->max_width);
+        float max_height = fminf((float)views[i].maxImageRectHeight, (float)quest->max_height);
+        eye->width = limited_extent(views[i].recommendedImageRectWidth * EYE_RENDER_SCALE, (int32_t)max_width);
+        eye->height = limited_extent(views[i].recommendedImageRectHeight * EYE_RENDER_SCALE, (int32_t)max_height);
         XrSwapchainCreateInfo swap = {
             .type = XR_TYPE_SWAPCHAIN_CREATE_INFO, .format = format,
             .usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT,
@@ -389,6 +432,7 @@ __attribute__((visibility("default"))) void quest_destroy(Quest *quest)
         return;
     Binding saved = current_binding();
     bool current = quest->context != EGL_NO_CONTEXT && use_context(quest);
+    quest_models_destroy(&quest->models, current);
     if (current) {
         glDeleteFramebuffers(1, &quest->framebuffer);
         glDeleteVertexArrays(1, &quest->vao);
@@ -441,8 +485,8 @@ __attribute__((visibility("default"))) Quest *quest_create(JNIEnv *env, jobject 
         quest_destroy(quest);
         return NULL;
     }
-    __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR session created, %dx%d per eye",
-        quest->eyes[0].width, quest->eyes[0].height);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR targets: left %dx%d, right %dx%d",
+        quest->eyes[0].width, quest->eyes[0].height, quest->eyes[1].width, quest->eyes[1].height);
     return quest;
 }
 
@@ -457,6 +501,15 @@ static bool poll_events(Quest *quest)
             return false;
         if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
             return false;
+        if (event.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            const XrEventDataReferenceSpaceChangePending *change =
+                (const XrEventDataReferenceSpaceChangePending *)&event;
+            if (change->session == quest->session && change->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
+                quest->recenter_time = change->changeTime;
+                quest->recenter_pending = true;
+            }
+            continue;
+        }
         if (event.type != XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
             continue;
         const XrEventDataSessionStateChanged *change = (const XrEventDataSessionStateChanged *)&event;
@@ -539,21 +592,42 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
         return end_frame(quest, NULL) ? 0 : -1;
     SceneFrame *scene = &quest->frame;
     *scene = (SceneFrame){.head = head.pose, .focused = quest->focused};
+    float density_x = 0, density_y = 0;
     for (int i = 0; i < EYE_COUNT; i++) {
         const XrFovf fov = quest->views[i].fov;
-        scene->tan_x = fmaxf(scene->tan_x, fmaxf(fabsf(tanf(fov.angleLeft)), fabsf(tanf(fov.angleRight))));
-        scene->tan_y = fmaxf(scene->tan_y, fmaxf(fabsf(tanf(fov.angleDown)), fabsf(tanf(fov.angleUp))));
+        const float left = tanf(fov.angleLeft), right = tanf(fov.angleRight);
+        const float down = tanf(fov.angleDown), up = tanf(fov.angleUp);
+        if (!isfinite(right - left) || !isfinite(up - down) || right <= left || up <= down)
+            return end_frame(quest, NULL) ? 0 : -1;
+        scene->tan_x = fmaxf(scene->tan_x, fmaxf(fabsf(left), fabsf(right)));
+        scene->tan_y = fmaxf(scene->tan_y, fmaxf(fabsf(down), fabsf(up)));
+        density_x = fmaxf(density_x, quest->eyes[i].width / (right - left));
+        density_y = fmaxf(density_y, quest->eyes[i].height / (up - down));
     }
     // Source overscan allows for the minor orientation differences between the view poses.
     scene->tan_x *= 1.04f;
     scene->tan_y *= 1.04f;
+    // Each eye samples a crop of the shared scene. Size the full source by its
+    // projection span, so the cropped region retains the eye buffer's pixel density.
+    int32_t width = limited_extent(ceilf(2 * scene->tan_x * density_x / 16) * 16, quest->max_width);
+    int32_t height = limited_extent(ceilf(2 * scene->tan_y * density_y / 16) * 16, quest->max_height);
+    if (width > quest->scene_width)
+        quest->scene_width = width;
+    if (height > quest->scene_height)
+        quest->scene_height = height;
+    scene->scene_width = quest->scene_width;
+    scene->scene_height = quest->scene_height;
+    // Re-anchor only after the tracked poses are expressed in the new LOCAL space.
+    scene->recentered = quest->recenter_pending && quest->frame_time >= quest->recenter_time;
+    if (scene->recentered)
+        quest->recenter_pending = false;
     if (quest->focused)
-        quest_input_locate(&quest->input, quest->session, quest->local, quest->frame_time, scene->hands);
+        quest_input_locate(&quest->input, quest->session, quest->local, quest->frame_time, scene->hands, &scene->controls);
     *output = *scene;
     return 1;
 }
 
-static void box(Quest *quest, XrPosef pose, XrVector3f offset, XrVector3f size, XrVector3f color)
+static void place_object(Quest *quest, XrPosef pose, XrVector3f offset, XrVector3f size)
 {
     const XrQuaternionf q = pose.orientation;
     const XrVector3f p = pose.position;
@@ -561,6 +635,11 @@ static void box(Quest *quest, XrPosef pose, XrVector3f offset, XrVector3f size, 
     glUniform3f(quest->object_position, p.x, p.y, p.z);
     glUniform3f(quest->shift, offset.x, offset.y, offset.z);
     glUniform3f(quest->scale, size.x, size.y, size.z);
+}
+
+static void box(Quest *quest, XrPosef pose, XrVector3f offset, XrVector3f size, XrVector3f color)
+{
+    place_object(quest, pose, offset, size);
     glUniform3f(quest->tint, color.x, color.y, color.z);
     glDrawArrays(GL_TRIANGLES, 6, 36);
 }
@@ -572,7 +651,15 @@ static void draw_hand(Quest *quest, const QuestHand *hand, float distance, int s
     XrVector3f accent = side ? (XrVector3f){1.0f, 0.68f, 0.30f} : (XrVector3f){0.30f, 0.81f, 1.0f};
     if (hand->trigger >= 0.55f)
         accent = (XrVector3f){1.0f, 0.95f, 0.58f};
-    if (hand->grip_valid) {
+    const QuestControllerModel *model = &quest->models.controllers[side];
+    if (hand->grip_valid && model->count) {
+        glUniform1i(quest->overlay, 3);
+        place_object(quest, hand->grip, (XrVector3f){0}, (XrVector3f){1, 1, 1});
+        quest_model_draw(model, quest->model_color, quest->model_style);
+        glBindVertexArray(quest->vao);
+    }
+    glUniform1i(quest->overlay, 1);
+    if (hand->grip_valid && !model->count) {
         box(quest, hand->grip, (XrVector3f){0, -0.031f, 0.022f}, (XrVector3f){0.032f, 0.084f, 0.035f}, shell);
         box(quest, hand->grip, (XrVector3f){0, 0.017f, -0.003f}, (XrVector3f){0.052f, 0.037f, 0.059f}, shell);
         box(quest, hand->grip, (XrVector3f){0, 0.039f, -0.001f}, (XrVector3f){0.044f, 0.006f, 0.049f}, dark);
@@ -592,13 +679,8 @@ static void draw_ui(Quest *quest, const QuestUi *ui, XrPosef pose, GLuint textur
 {
     if (!texture)
         return;
-    const XrQuaternionf q = pose.orientation;
-    const XrVector3f p = pose.position;
     glBindTexture(GL_TEXTURE_2D, texture);
-    glUniform4f(quest->object_rotation, q.x, q.y, q.z, q.w);
-    glUniform3f(quest->object_position, p.x, p.y, p.z);
-    glUniform3f(quest->shift, 0, 0, 0);
-    glUniform3f(quest->scale, ui->width * 0.5f, ui->height * 0.5f, 1);
+    place_object(quest, pose, (XrVector3f){0}, (XrVector3f){ui->width * 0.5f, ui->height * 0.5f, 1});
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
@@ -646,11 +728,9 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUniform1i(quest->overlay, 2);
         glUniform4fv(quest->ui_crop, 1, ui->crop);
-        draw_ui(quest, ui, ui->hud, ui->hud_texture);
         draw_ui(quest, ui, ui->menu, ui->menu_texture);
         glDisable(GL_BLEND);
         glEnable(GL_DEPTH_TEST);
-        glUniform1i(quest->overlay, 1);
         for (int i = 0; i < QUEST_HANDS; i++)
             draw_hand(quest, &quest->frame.hands[i], ray_lengths[i], i);
         glFlush();
@@ -678,6 +758,7 @@ __attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint tex
     }
     glWaitSync(scene_ready, 0, GL_TIMEOUT_IGNORED);
     glDeleteSync(scene_ready);
+    quest_models_update(&quest->models, quest->session, quest->frame_time, quest->frame.hands);
     const float ray_lengths[] = {left_ray, right_ray};
     XrCompositionLayerProjectionView projections[EYE_COUNT];
     bool complete = true;

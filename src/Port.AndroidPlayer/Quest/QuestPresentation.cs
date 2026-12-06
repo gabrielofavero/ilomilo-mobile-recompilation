@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using Microsoft.Xna.Framework.Input.Touch;
 using Port.Host;
 
@@ -18,11 +19,16 @@ internal sealed class QuestPresentation : IDisposable
     private readonly QuestAudio audio;
     private readonly QuestCamera camera;
     private readonly QuestPointer pointer = new();
+    private readonly QuestCameraSwipe cameraSwipe = new();
     private nint native;
     private SceneFrame frame;
-    private QuestPanel menuPanel, hudPanel;
-    private bool menuAnchored, menuVisible, wasSplash;
+    private Point? sceneSize;
+    private QuestPanel menuPanel;
+    private bool menuAnchored, wasSplash;
     private Vector2 rayLengths;
+    private GamePadState gamePad;
+    private Vector2 cameraStick;
+    private bool controlsArmed, pauseHeld;
     private bool ready, failed, submitted;
 
     public QuestPresentation(MainActivity activity, OriginalGameSession session)
@@ -34,13 +40,15 @@ internal sealed class QuestPresentation : IDisposable
         var presentation = session.ImmersivePresentation;
         presentation.BeginImmersiveDraw = Begin;
         presentation.EndImmersiveDraw = Present;
-        presentation.ReadImmersiveTouches = pointer.Read;
+        presentation.ReadImmersiveTouches = () => presentation.IsGameplay && !menuAnchored
+            ? cameraSwipe.Read(cameraStick) : pointer.Read();
+        presentation.ReadImmersiveGamePad = () => presentation.IsGameplay ? gamePad : default;
     }
 
-    private void Begin()
+    private Point? Begin()
     {
         if (failed)
-            return;
+            return sceneSize;
         try
         {
             if (native == 0)
@@ -55,7 +63,7 @@ internal sealed class QuestPresentation : IDisposable
             if (result == -2)
             {
                 Suspend();
-                return;
+                return sceneSize;
             }
             if (result < 0)
                 throw new InvalidOperationException("OpenXR could not begin the frame. See IlomiloQuest in logcat.");
@@ -63,37 +71,99 @@ internal sealed class QuestPresentation : IDisposable
             if (!ready)
             {
                 CancelPointer();
+                CancelControls();
                 audio.Update(false, Quaternion.Identity, Vector3.Zero);
-                return;
+                return sceneSize;
             }
 
+            var resolution = new Point(frame.SceneWidth, frame.SceneHeight);
+            if (sceneSize != resolution)
+            {
+                sceneSize = resolution;
+                var message = $"Quest scene render target {resolution.X}x{resolution.Y}.";
+                session.Record(message);
+                Android.Util.Log.Info("IlomiloQuest", message);
+            }
             var presentation = session.ImmersivePresentation;
             if (!presentation.IsSplash)
                 camera.Apply(frame.Head.Orientation, frame.Head.Position, frame.TanX, frame.TanY);
-            hudPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation, upright: false);
-            if (!menuAnchored || wasSplash != presentation.IsSplash)
+            var recentered = frame.Recentered != 0;
+            if (!menuAnchored || recentered || wasSplash != presentation.IsSplash)
             {
-                menuPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation, upright: true);
+                menuPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation);
             }
             wasSplash = presentation.IsSplash;
-            var pointedPanel = presentation.UsesHudPointer && !menuVisible ? hudPanel : menuPanel;
             if (frame.Focused != 0)
             {
-                var left = Intersect(frame.Left, pointedPanel);
-                var right = Intersect(frame.Right, pointedPanel);
-                rayLengths = new Vector2(left.Distance, right.Distance);
-                pointer.Sample(frame.Left.Trigger, left.Point, frame.Right.Trigger, right.Point);
+                if (recentered)
+                    CancelPointer();
+                if (menuAnchored)
+                {
+                    var left = Intersect(frame.Left, menuPanel);
+                    var right = Intersect(frame.Right, menuPanel);
+                    rayLengths = new Vector2(left.Distance, right.Distance);
+                    pointer.Sample(frame.Left.Trigger, left.Point, frame.Right.Trigger, right.Point);
+                }
+                else
+                    rayLengths = Vector2.Zero;
             }
             else
             {
                 CancelPointer();
                 rayLengths = Vector2.Zero;
             }
+            if (frame.Focused != 0 && presentation.IsGameplay && !menuAnchored)
+                SampleControls(frame.Controls);
+            else
+                CancelControls();
         }
         catch (Exception error)
         {
             ReportFailure(error);
         }
+        return sceneSize;
+    }
+
+    private void SampleControls(Controls controls)
+    {
+        const float movementThreshold = 0.45f;
+        var x = MathF.Abs(controls.Move.X);
+        var y = MathF.Abs(controls.Move.Y);
+        if (!controlsArmed)
+        {
+            controlsArmed = x < movementThreshold && y < movementThreshold &&
+                !QuestCameraSwipe.IsDeflected(controls.Camera) &&
+                (controls.Pause | controls.PickUp | controls.SwitchCharacter) == 0;
+            return;
+        }
+
+        var pauseDown = controls.Pause != 0;
+        if (pauseDown && !pauseHeld)
+            session.RequestImmersivePause?.Invoke();
+        pauseHeld = pauseDown;
+        cameraStick = controls.Camera;
+
+        Buttons buttons = 0;
+        if (MathF.Max(x, y) >= movementThreshold)
+        {
+            buttons = x >= y
+                ? (controls.Move.X > 0 ? Buttons.DPadRight : Buttons.DPadLeft)
+                : (controls.Move.Y > 0 ? Buttons.DPadUp : Buttons.DPadDown);
+        }
+        if (controls.PickUp != 0)
+            buttons |= Buttons.A;
+        if (controls.SwitchCharacter != 0)
+            buttons |= Buttons.X; // The engine's character-switch action uses the gamepad X slot.
+        gamePad = new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, buttons);
+    }
+
+    private void CancelControls()
+    {
+        if (controlsArmed)
+            session.CancelImmersiveGamePad?.Invoke();
+        controlsArmed = pauseHeld = false;
+        gamePad = default;
+        cameraStick = Vector2.Zero;
     }
 
     private static (Vector2? Point, float Distance) Intersect(Hand hand, QuestPanel panel)
@@ -114,10 +184,10 @@ internal sealed class QuestPresentation : IDisposable
         try
         {
             var hasMenu = scene.Menu is not null;
-            if (menuVisible != hasMenu && session.ImmersivePresentation.UsesHudPointer)
+            if (menuAnchored != hasMenu)
                 CancelPointer();
-            menuVisible = menuAnchored = hasMenu;
-            var ui = new UiFrame(menuPanel, hudPanel, TextureName(scene.Menu), TextureName(scene.Hud),
+            menuAnchored = hasMenu;
+            var ui = new UiFrame(menuPanel, TextureName(scene.Menu),
                 scene.Splash ? 1u : 0u, QuestPanel.Width, QuestPanel.Height, scene.UiRegion);
             var result = Submit(native, TextureName(scene.Scene), in ui, rayLengths.X, rayLengths.Y);
             if (result == -2)
@@ -151,6 +221,7 @@ internal sealed class QuestPresentation : IDisposable
     private void CancelPointer()
     {
         pointer.Cancel();
+        cameraSwipe.Cancel();
         session.CancelTouches();
     }
 
@@ -159,8 +230,9 @@ internal sealed class QuestPresentation : IDisposable
         camera.Restore();
         audio.Stop();
         CancelPointer();
+        CancelControls();
         ready = false;
-        menuAnchored = menuVisible = false;
+        menuAnchored = false;
         if (native != 0)
         {
             Destroy(native);
@@ -175,6 +247,7 @@ internal sealed class QuestPresentation : IDisposable
         presentation.BeginImmersiveDraw = null;
         presentation.EndImmersiveDraw = null;
         presentation.ReadImmersiveTouches = null;
+        presentation.ReadImmersiveGamePad = null;
         Suspend();
         audio.Dispose();
     }
@@ -201,10 +274,20 @@ internal sealed class QuestPresentation : IDisposable
         public float TanX, TanY;
         public Hand Left, Right;
         public uint Focused;
+        public int SceneWidth, SceneHeight;
+        public uint Recentered;
+        public Controls Controls;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct UiFrame(QuestPanel Menu, QuestPanel Hud, uint MenuTexture, uint HudTexture,
+    private struct Controls
+    {
+        public Vector2 Move, Camera;
+        public uint Pause, PickUp, SwitchCharacter;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct UiFrame(QuestPanel Menu, uint MenuTexture,
         uint WhiteBackground, float Width, float Height, Vector4 Crop);
 
     [DllImport("IlomiloQuest", EntryPoint = "quest_create")]

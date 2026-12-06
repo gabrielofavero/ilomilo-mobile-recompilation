@@ -105,6 +105,9 @@ public static class FrameworkCompatibility
     public static ButtonState ReadOriginalLeftButton(ref MouseState mouse) =>
         BridgeSession.Current.TitleTouchDown ? ButtonState.Pressed : mouse.LeftButton;
 
+    public static GamePadState ReadOriginalGamePad(PlayerIndex player) =>
+        BridgeSession.Current.ReadGamePad?.Invoke(player) ?? GamePad.GetState(player);
+
     // The Windows Phone switch expects Invalid=0, Released=1, Pressed=2, Moved=3.
     // Keep MonoGame's named states everywhere outside that exact call site.
     public static TouchLocationState GetOriginalTouchState(ref TouchLocation touch) => touch.State switch

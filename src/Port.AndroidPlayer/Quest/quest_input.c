@@ -1,7 +1,6 @@
 #include "quest_input.h"
 #include <android/log.h>
 #include <stdio.h>
-#include <string.h>
 
 static bool input_ok(XrResult result)
 {
@@ -23,21 +22,28 @@ static bool create_action(QuestInput *input, XrActionType type, const char *name
 
 static bool suggest_touch(const QuestInput *input, XrInstance instance, const char *profile)
 {
-    XrActionSuggestedBinding bindings[QUEST_HANDS * 3];
-    const char *hand_names[] = {"left", "right"};
-    const char *components[] = {"aim/pose", "grip/pose", "trigger/value"};
-    const XrAction actions[] = {input->poses[QUEST_AIM], input->poses[QUEST_GRIP], input->trigger};
-    for (int hand = 0; hand < QUEST_HANDS; hand++)
-        for (int component = 0; component < 3; component++) {
-            char path[XR_MAX_PATH_LENGTH];
-            snprintf(path, sizeof path, "/user/hand/%s/input/%s", hand_names[hand], components[component]);
-            XrActionSuggestedBinding *binding = &bindings[hand * 3 + component];
-            binding->action = actions[component];
-            if (!input_ok(xrStringToPath(instance, path, &binding->binding)))
-                return false;
-        }
+    const struct { XrAction action; const char *path; } paths[] = {
+        {input->poses[QUEST_AIM], "/user/hand/left/input/aim/pose"},
+        {input->poses[QUEST_AIM], "/user/hand/right/input/aim/pose"},
+        {input->poses[QUEST_GRIP], "/user/hand/left/input/grip/pose"},
+        {input->poses[QUEST_GRIP], "/user/hand/right/input/grip/pose"},
+        {input->trigger, "/user/hand/left/input/trigger/value"},
+        {input->trigger, "/user/hand/right/input/trigger/value"},
+        {input->thumbstick, "/user/hand/left/input/thumbstick"},
+        {input->thumbstick, "/user/hand/right/input/thumbstick"},
+        {input->pause, "/user/hand/left/input/menu/click"},
+        {input->pick_up, "/user/hand/right/input/a/click"},
+        {input->switch_character, "/user/hand/right/input/b/click"},
+    };
+    XrActionSuggestedBinding bindings[sizeof paths / sizeof paths[0]];
+    const uint32_t count = sizeof bindings / sizeof bindings[0];
+    for (uint32_t i = 0; i < count; i++) {
+        bindings[i].action = paths[i].action;
+        if (!input_ok(xrStringToPath(instance, paths[i].path, &bindings[i].binding)))
+            return false;
+    }
     XrInteractionProfileSuggestedBinding info = {.type = XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING,
-        .countSuggestedBindings = QUEST_HANDS * 3, .suggestedBindings = bindings};
+        .countSuggestedBindings = count, .suggestedBindings = bindings};
     return input_ok(xrStringToPath(instance, profile, &info.interactionProfile)) &&
         input_ok(xrSuggestInteractionProfileBindings(instance, &info));
 }
@@ -52,6 +58,11 @@ bool quest_input_create(QuestInput *input, XrInstance instance, XrSession sessio
         !create_action(input, XR_ACTION_TYPE_POSE_INPUT, "aim", "Pointer", &input->poses[QUEST_AIM]) ||
         !create_action(input, XR_ACTION_TYPE_POSE_INPUT, "grip", "Controller", &input->poses[QUEST_GRIP]) ||
         !create_action(input, XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Select", &input->trigger) ||
+        !create_action(input, XR_ACTION_TYPE_VECTOR2F_INPUT, "thumbstick", "Thumbstick", &input->thumbstick) ||
+        !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "pause", "Pause", &input->pause) ||
+        !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "pick_up", "Pick up box", &input->pick_up) ||
+        !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "switch_character", "Switch character",
+            &input->switch_character) ||
         !suggest_touch(input, instance, "/interaction_profiles/oculus/touch_controller"))
         return false;
     if (touch_plus)
@@ -88,10 +99,25 @@ static bool locate_pose(XrSpace space, XrSpace local, XrTime time, XrPosef *pose
     return true;
 }
 
-void quest_input_locate(const QuestInput *input, XrSession session, XrSpace local,
-    XrTime time, QuestHand hands[QUEST_HANDS])
+static bool button_down(XrSession session, XrAction action, XrPath hand)
 {
-    memset(hands, 0, QUEST_HANDS * sizeof *hands);
+    XrActionStateGetInfo info = {.type = XR_TYPE_ACTION_STATE_GET_INFO, .action = action, .subactionPath = hand};
+    XrActionStateBoolean state = {.type = XR_TYPE_ACTION_STATE_BOOLEAN};
+    return XR_SUCCEEDED(xrGetActionStateBoolean(session, &info, &state)) && state.isActive && state.currentState;
+}
+
+static XrVector2f read_thumbstick(XrSession session, XrAction action, XrPath hand)
+{
+    XrActionStateGetInfo info = {.type = XR_TYPE_ACTION_STATE_GET_INFO, .action = action, .subactionPath = hand};
+    XrActionStateVector2f state = {.type = XR_TYPE_ACTION_STATE_VECTOR2F};
+    if (XR_SUCCEEDED(xrGetActionStateVector2f(session, &info, &state)) && state.isActive)
+        return state.currentState;
+    return (XrVector2f){0};
+}
+
+void quest_input_locate(const QuestInput *input, XrSession session, XrSpace local,
+    XrTime time, QuestHand hands[QUEST_HANDS], QuestControls *controls)
+{
     XrActiveActionSet active = {.actionSet = input->set};
     XrActionsSyncInfo sync = {.type = XR_TYPE_ACTIONS_SYNC_INFO,
         .countActiveActionSets = 1, .activeActionSets = &active};
@@ -106,4 +132,9 @@ void quest_input_locate(const QuestInput *input, XrSession session, XrSpace loca
         if (XR_SUCCEEDED(xrGetActionStateFloat(session, &info, &trigger)) && trigger.isActive)
             hands[i].trigger = trigger.currentState;
     }
+    controls->move = read_thumbstick(session, input->thumbstick, input->hands[0]);
+    controls->camera = read_thumbstick(session, input->thumbstick, input->hands[1]);
+    controls->pause = button_down(session, input->pause, input->hands[0]);
+    controls->pick_up = button_down(session, input->pick_up, input->hands[1]);
+    controls->switch_character = button_down(session, input->switch_character, input->hands[1]);
 }

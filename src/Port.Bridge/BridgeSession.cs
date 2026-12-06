@@ -4,6 +4,7 @@ using Microsoft.Phone.Shell;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using Microsoft.Xna.Framework.Input.Touch;
 
 namespace Port.Bridge;
@@ -73,6 +74,7 @@ public sealed class BridgeSession : IDisposable
     public Func<Vector2>? SplashPadding { get; init; }
     public Func<Viewport, Viewport>? OffsetUiViewport { get; init; }
     public Func<TouchCollection, TouchCollection>? MapTouches { get; init; }
+    public Func<PlayerIndex, GamePadState>? ReadGamePad { get; init; }
     public Func<bool>? IsOriginalTitleScreen { get; init; }
     public bool TraceTouches { get; init; }
     internal bool TitleTouchDown { get; set; }

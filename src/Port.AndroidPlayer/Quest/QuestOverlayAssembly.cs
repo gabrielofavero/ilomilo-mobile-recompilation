@@ -16,6 +16,11 @@ internal static class QuestOverlayAssembly
         var beginMenu = Hook(nameof(FrameworkCompatibility.BeginMenuUi));
         var end = Hook(nameof(FrameworkCompatibility.EndUi));
 
+        var input = RequireMethod("IloMilo.GameEngine", "ProcessInput");
+        var readGamePad = Hook(nameof(FrameworkCompatibility.ReadOriginalGamePad));
+        foreach (var call in Calls(input, "Microsoft.Xna.Framework.Input.GamePad", "GetState", 1, expected: 2))
+            call.Operand = readGamePad;
+
         var draw = RequireMethod("IloMilo.GameEngine", "Draw", "Microsoft.Xna.Framework.GameTime");
         draw.Body.SimplifyMacros();
         var begins = Calls(draw, typeof(FrameworkCompatibility).FullName!, "BeginSprites", 3, expected: 10);
@@ -37,6 +42,27 @@ internal static class QuestOverlayAssembly
             BeforeCall(draw, processor, call, beginMenu);
             processor.InsertAfter(call, processor.Create(OpCodes.Call, end));
         }
+        // Draw tutorial dialogs on the fixed panel. The game can block movement until they close.
+        var drawTouchHud = Calls(draw, "a.bt", "a", 0, expected: 1)[0];
+        var hud = RequireMethod("a.bt", "a");
+        var drawPrompt = (MethodReference)Calls(hud, "a.cc", "a", 0, expected: 1)[0].Operand;
+        var promptVisible = module.GetType("a.cc")?.Methods.SingleOrDefault(method =>
+            method.IsStatic && method.HasBody && method.Name == "j" && method.Parameters.Count == 0 &&
+            method.ReturnType.MetadataType == MetadataType.Boolean)
+            ?? throw new InvalidDataException("The Quest overlay cannot find the tutorial dialog visibility check.");
+        var drawHiddenPrompt = processor.Create(OpCodes.Call, drawPrompt);
+        var endPrompt = processor.Create(OpCodes.Br, drawTouchHud.Next);
+        var skipPanel = processor.Create(OpCodes.Brfalse, drawHiddenPrompt);
+        var beginPrompt = processor.Create(OpCodes.Call, beginMenu);
+        var prompt = processor.Create(OpCodes.Call, drawPrompt);
+        var restoreTarget = processor.Create(OpCodes.Call, end);
+        drawTouchHud.Operand = promptVisible;
+        processor.InsertAfter(drawTouchHud, skipPanel);
+        processor.InsertAfter(skipPanel, beginPrompt);
+        processor.InsertAfter(beginPrompt, prompt);
+        processor.InsertAfter(prompt, restoreTarget);
+        processor.InsertAfter(restoreTarget, endPrompt);
+        processor.InsertAfter(endPrompt, drawHiddenPrompt);
         draw.Body.OptimizeMacros();
 
         var ortho = RequireMethod("a.as", "a", "a.as/c", "System.Single", "Microsoft.Xna.Framework.Matrix[]");

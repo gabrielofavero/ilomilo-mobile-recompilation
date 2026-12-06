@@ -1,6 +1,9 @@
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+#if ILOMILO_QUEST
+using Microsoft.Xna.Framework.Input;
+#endif
 using Port.Bridge;
 using Port.Content;
 using GameMediaPlayer = Microsoft.Xna.Framework.Media.MediaPlayer;
@@ -62,6 +65,29 @@ internal sealed class OriginalGameSession : IDisposable
             .GetMethod("c", staticGameMembers, Type.EmptyTypes)?.CreateDelegate<Action>()
             ?? throw new MissingMethodException("a.bt", "c") : null;
         int GetScreen() => Convert.ToInt32(screen!.GetValue(Game));
+#if ILOMILO_QUEST
+        if (adaptEngine is not null)
+        {
+            var level = engine.GetField("ac", staticGameMembers)
+                ?? throw new MissingFieldException(engine.FullName, "ac");
+            var pause = level.FieldType.GetMethod("a2", BindingFlags.Instance | BindingFlags.Public |
+                BindingFlags.NonPublic, Type.EmptyTypes) ?? throw new MissingMethodException(level.FieldType.FullName, "a2");
+            RequestImmersivePause = () =>
+            {
+                if (level.GetValue(null) is { } activeLevel)
+                    pause.Invoke(activeLevel, null);
+            };
+            CancelImmersiveGamePad = () =>
+            {
+                if (buttonStates?.GetValue(null) is Array states)
+                {
+                    // A controller disconnect or menu transition must not fire the engine's release actions.
+                    Array.Clear(states, 210, 1); // Pick up or put down a box.
+                    Array.Clear(states, 212, 1); // Switch characters.
+                }
+            };
+        }
+#endif
         if (scaleToDisplay || probeOutput is not null)
         {
             var clock = probeOutput is null ? null : entry.GetField("clk", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -84,6 +110,8 @@ internal sealed class OriginalGameSession : IDisposable
 #if ILOMILO_QUEST
             BeginUiLayer = presentation!.BeginUiLayer,
             EndUiLayer = presentation!.EndUiLayer,
+            ReadGamePad = player => player == PlayerIndex.One && presentation!.ReadImmersiveGamePad is { } read
+                ? read() : GamePad.GetState(player),
 #endif
             PresentationTarget = presentation is null ? null : presentation.Target,
             OverrideView = presentation is null ? null : presentation.WorldView,
@@ -160,6 +188,8 @@ internal sealed class OriginalGameSession : IDisposable
     public Game Game { get; }
 #if ILOMILO_QUEST
     public GamePresentation ImmersivePresentation => presentation!;
+    public Action? RequestImmersivePause { get; }
+    public Action? CancelImmersiveGamePad { get; }
 #endif
 
     public void Run()

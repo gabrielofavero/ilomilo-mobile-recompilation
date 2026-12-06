@@ -15,32 +15,68 @@ if (!$AndroidSdk) { $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
 if (!$Ndk) { $Ndk = Join-Path $root 'out/toolchains/android-ndk-r30' }
 $compiler = Join-Path $Ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe'
 if (!(Test-Path $compiler)) { throw "Set ANDROID_NDK_HOME to the Windows Android NDK. Missing $compiler" }
+$cpp = Join-Path (Split-Path $compiler -Parent) 'clang++.exe'
 
 $loaderVersion = '1.1.53'
 $loaderArtifact = "openxr_loader_for_android-$loaderVersion.aar"
 $cache = Join-Path $root 'out/deps/cache'
-$loader = Join-Path $cache $loaderArtifact
 $work = Join-Path $root 'out/android-quest'
 $native = Join-Path $work 'arm64-v8a'
 New-Item -ItemType Directory -Force -Path $cache,$native | Out-Null
-if (!(Test-Path $loader)) {
-    $loaderBase = 'https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android'
-    Invoke-WebRequest "$loaderBase/$loaderVersion/$loaderArtifact" -OutFile $loader
+function Get-PinnedDependency([string]$Name, [string]$Source, [string]$Sha256) {
+    $path = Join-Path $cache $Name
+    if (!(Test-Path $path)) { Invoke-WebRequest $Source -OutFile $path }
+    if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $Sha256) {
+        throw "$Name failed SHA-256 verification. Replace $path with the pinned download."
+    }
+    return $path
 }
-if ((Get-FileHash $loader -Algorithm SHA256).Hash -ne '8495A9CB5F792D53EFFBEE25825557227DEE2192F15455FBD2214037D0D3B97C') {
-    throw "OpenXR loader failed SHA-256 verification. Replace $loader with the pinned Maven Central artifact."
-}
+
+$loaderBase = 'https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android'
+$loader = Get-PinnedDependency $loaderArtifact "$loaderBase/$loaderVersion/$loaderArtifact" `
+    '8495A9CB5F792D53EFFBEE25825557227DEE2192F15455FBD2214037D0D3B97C'
+$cgltf = Get-PinnedDependency 'cgltf-v1.15.h' 'https://raw.githubusercontent.com/jkuhlmann/cgltf/v1.15/cgltf.h' `
+    'E378A21C084BF1F288BB799DE827BB26906EFB024255F1ECF1705EA13F11C6EC'
+$basisArchive = Get-PinnedDependency 'basis-universal-v2_1_0r.tar.gz' `
+    'https://codeload.github.com/BinomialLLC/basis_universal/tar.gz/refs/tags/v2_1_0r' `
+    '0CD45AD268C0F048847F0BD3F2E22C160CA3AB8E9E11E49C354EBA80CFC169E3'
 
 & tar.exe -xf $loader -C $work 'prefab/modules/headers/include/openxr' 'jni/arm64-v8a/libopenxr_loader.so' 'META-INF/LICENSE'
 if ($LASTEXITCODE) { throw 'Could not unpack the OpenXR loader.' }
 Copy-Item (Join-Path $work 'jni/arm64-v8a/libopenxr_loader.so') $native -Force
 Copy-Item (Join-Path $work 'META-INF/LICENSE') (Join-Path $native 'OpenXR-LICENSE') -Force
+Get-Content $cgltf -Tail 20 | Set-Content (Join-Path $native 'cgltf-LICENSE')
+
+$basisFolder = 'basis_universal-2_1_0r'
+$basis = Join-Path $work $basisFolder
+& tar.exe -xf $basisArchive -C $work "$basisFolder/transcoder" "$basisFolder/zstd" "$basisFolder/LICENSE" "$basisFolder/NOTICE"
+if ($LASTEXITCODE) { throw 'Could not unpack the Basis Universal transcoder.' }
+Get-Content (Join-Path $basis 'LICENSE'), (Join-Path $basis 'NOTICE'), (Join-Path $basis 'zstd/LICENSE') |
+    Set-Content (Join-Path $native 'Basis-LICENSE')
 
 $project = Join-Path $root 'src/Port.AndroidPlayer'
 $headers = Join-Path $work 'prefab/modules/headers/include'
-& $compiler --target=aarch64-linux-android24 -std=c17 -Wall -Wextra -Werror -O2 -shared -fPIC -fvisibility=hidden `
-    '-Wl,--no-undefined' '-Wl,-z,max-page-size=16384' "-I$headers" "-L$native" `
-    (Join-Path $project 'Quest/openxr.c') (Join-Path $project 'Quest/quest_input.c') -lopenxr_loader -lEGL -lGLESv3 -llog -lm `
+$compileFlags = @('--target=aarch64-linux-android24', '-O2', '-fPIC', '-fvisibility=hidden', '-ffunction-sections', '-fdata-sections')
+$objects = foreach ($source in @('openxr.c', 'quest_input.c', 'quest_models.c')) {
+    $object = Join-Path $work ([IO.Path]::ChangeExtension($source, '.o'))
+    & $compiler @compileFlags -std=c17 -Wall -Wextra -Werror "-I$headers" -isystem $cache `
+        -c (Join-Path $project "Quest/$source") -o $object
+    if ($LASTEXITCODE) { throw "Could not compile $source." }
+    $object
+}
+$zstd = Join-Path $work 'zstddeclib.o'
+& $compiler @compileFlags -c (Join-Path $basis 'zstd/zstddeclib.c') -o $zstd
+if ($LASTEXITCODE) { throw 'Could not compile the Zstandard decoder.' }
+$transcoder = Join-Path $work 'basisu_transcoder.o'
+& $cpp @compileFlags -std=c++17 -c (Join-Path $basis 'transcoder/basisu_transcoder.cpp') -o $transcoder
+if ($LASTEXITCODE) { throw 'Could not compile the Basis Universal transcoder.' }
+$texture = Join-Path $work 'quest_model_texture.o'
+& $cpp @compileFlags -std=c++17 -Wall -Wextra -Werror -isystem (Join-Path $basis 'transcoder') `
+    -c (Join-Path $project 'Quest/quest_model_texture.cpp') -o $texture
+if ($LASTEXITCODE) { throw 'Could not compile the Quest texture uploader.' }
+& $cpp --target=aarch64-linux-android24 -shared -static-libstdc++ `
+    '-Wl,--no-undefined' '-Wl,-z,max-page-size=16384' '-Wl,--gc-sections' "-L$native" `
+    @objects $zstd $transcoder $texture -lopenxr_loader -lEGL -lGLESv3 -llog -lm `
     -o (Join-Path $native 'libIlomiloQuest.so')
 if ($LASTEXITCODE) { throw 'Could not compile the Quest OpenXR backend.' }
 

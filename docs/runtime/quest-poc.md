@@ -4,11 +4,17 @@ The original title scenery and levels fill the headset view and respond to head 
 
 Build 4 presents menus and loading interfaces on a world-fixed panel. The HUD follows the headset on its own layer, and startup splashes use a panel with a white surround. The panels open 2.2 meters away with a width of 1.6 meters. The Quest host adds the draw hooks to a copy of the prepared engine next to the original import, so an update can load the existing game files and localization resources.
 
+Build 5 requests eye swapchains at 125% of OpenXR's recommended dimensions, within the runtime and graphics limits. On the standard Quest 3 recommendation of 1680×1760, this requests 2100×2200 per eye. The shared scene renders into its own texture. Its size accounts for the portion each eye samples, so the scene can supply the eye buffers with that pixel density. The menu and HUD keep separate Android-window-sized textures. [Meta render scale documentation](https://developers.meta.com/vr/essentials/render-scale/)
+
+Build 6 removes the touch HUD from the Quest view. The left thumbstick moves in the four original arrow directions. The left **Menu** button opens the pause menu, **A** picks up or puts down a box, and **B** switches characters. The right thumbstick uses the original camera gestures. Flick and release it horizontally to turn the camera, or hold it up or down to tilt the view.
+
+Build 7 requests controller meshes and textures from the Quest runtime via `XR_FB_render_model`. It draws the returned model at each controller's tracked grip pose and uses the original controller shapes as a fallback. The `IlomiloQuest` log records model support and which controller models load. [Meta runtime controller model documentation](https://developers.meta.com/vr/documentation/unity/unity-runtime-controller/)
+
 The soundtrack follows the game's active song. The Quest host downmixes the imported 16-bit PCM WAV to an OpenAL mono stream and places it in front of the starting view. Turn your head to check its direction. Use the on-device XAP import for this check so the audio is prepared as PCM WAV.
 
 ## Build and sideload
 
-Run `./scripts/build-quest.ps1` from PowerShell. It uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned Khronos OpenXR loader and exports the signed APK to `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest-poc.apk`. [Android build prerequisites](android-game.md#build-and-stage)
+Run `./scripts/build-quest.ps1` from PowerShell. It uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned OpenXR loader, cgltf header, and Basis Universal source archive, then exports the signed APK to `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest-poc.apk`. [Android build prerequisites](android-game.md#build-and-stage)
 
 Sideload the APK to the Quest 3, then open **Library → Unknown Sources → ilomilo Quest**. On first launch, the app opens its setup panel. Import the verified ilomilo v1.2.0.0 XAP with **Choose XAP** and **Begin Import**. The setup activity opens the immersive view when preparation finishes. [Meta sideloading guide](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/)
 
@@ -18,9 +24,9 @@ The package ID is `org.ilomilo.recompilation.quest`. If the app is installed and
 adb shell am start -a android.intent.action.MAIN -c com.oculus.intent.category.VR -n org.ilomilo.recompilation.quest/org.ilomilo.recompilation.quest.QuestActivity
 ```
 
-OpenXR diagnostics use the `IlomiloQuest` logcat tag.
+OpenXR diagnostics use the `IlomiloQuest` logcat tag. It records the negotiated eye dimensions and the actual game scene render target size.
 
-Use either controller's trigger to select the title or menu items and operate the game's on-screen controls. Turn your head while the pause menu is open to check its fixed position. Check that the HUD stays readable as you turn and that the startup splash has a white surround.
+Use either controller's trigger to select the title and menu items or dismiss a tutorial prompt. In a level, check both thumbsticks, box handling, and character switching with the touch HUD hidden. Open the pause menu with the left **Menu** button and use the pointer to select **Resume**. Hold the **Meta** button on the right controller to bring an open panel in front of your current view, then turn your head to check that it stays in place. The startup splash has a white surround.
 
 ## Build 1 validation
 
@@ -45,3 +51,21 @@ SHA-256 `782dc709cadb7761876832310b9806b132e936d202c563bbdb64fe10cc85d87e`.
 Version 0.3.0 passed signing, the existing signer identity, ZIP alignment, and ARM64 archive checks. Off-device tests verified world-fixed menu poses, head-following HUD poses, controller ray coordinates, balanced overlay hooks on the prepared engine, and the localized satellite lookup. An offscreen OpenGL ES test drew the bounded UI over both a scene and a white surround. Headset layout testing is pending.
 
 SHA-256 `e213501cdd2ca838ccea365d525585dc7ab532a3f6250f310a9d0bd0dc00b74f`.
+
+## Build 5 validation
+
+Version 0.4.0 passed Android v2/v3 signing, signer continuity, 16 KiB ZIP alignment, and ARM64 archive checks. An off-device check verified that both eye crops retain eye-buffer pixel density with sample Quest 3 dimensions, and covered graphics limits and stable allocation. A managed check verified that viewport and scissor coordinates remain aligned when switching between the larger scene target and the menu or HUD. Headset sharpness and frame rate await device testing.
+
+SHA-256 `17e8924ed56dd89281d1bef0a56cc4bf7148b666d70fe52e118ec8e995e5402c`.
+
+## Build 6 validation
+
+Version 0.5.0 passed Android v2/v3 signing, signer continuity, 16 KiB ZIP alignment, and ARM64 archive checks. Off-device checks exercised trigger input and cancellation, the thumbstick dead zone, all four swipe directions, and the gamepad movement and action states. The prepared engine check verified that the touch HUD draw was removed, the tutorial dialog draw was retained, and both gamepad reads were redirected. Headset control and recenter testing are pending.
+
+SHA-256 `65e2b66bb664c41d5e3764e77ef9d0b95cb506d51160448d2bfd8fe72881ef6f`.
+
+## Build 7 validation
+
+Version 0.6.0 passed Android v2/v3 signing, signer continuity, ARM64 archive verification, and 16 KiB alignment checks for the APK and Quest renderer. A fixture with mocked OpenXR and OpenGL calls verified controller path enumeration, GLB transforms, shared Basis/KTX2 texture decoding, transparency, model caching, and fallback on invalid model data. The signed APK includes the controller model permission and decoder notices. The models supplied by the physical headset still need verification.
+
+SHA-256 `00ceb234a97acd271d0cd4b926f6d8d8930dc155801b1844ba5873dafa025184`.

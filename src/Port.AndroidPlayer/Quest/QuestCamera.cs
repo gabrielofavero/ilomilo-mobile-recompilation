@@ -1,0 +1,98 @@
+using System.Reflection;
+using Microsoft.Xna.Framework;
+
+namespace Port.AndroidPlayer.Quest;
+
+internal sealed class QuestCamera
+{
+    private readonly FieldInfo scene, renderer, sceneCamera, rendererCamera;
+    private readonly FieldInfo view, inverseView, projection, viewProjection, frustum, forward, position;
+    private Snapshot? sceneSnapshot, rendererSnapshot;
+
+    // The verified XAP stores the title/menu scene camera on a.as and the level renderer's
+    // camera on a.bm. Change their cached matrices together before the original draw.
+    public QuestCamera(Game game)
+    {
+        var engine = game.GetType().BaseType!;
+        scene = Field(engine, "ac", "a.as", isStatic: true);
+        renderer = Field(engine, "ad", "a.bm", isStatic: true);
+        sceneCamera = Field(scene.FieldType, "aa", "a.an");
+        rendererCamera = Field(renderer.FieldType, "q", "a.an");
+        var camera = sceneCamera.FieldType;
+        view = Field(camera, "r", typeof(Matrix).FullName!);
+        inverseView = Field(camera, "s", typeof(Matrix).FullName!);
+        projection = Field(camera, "t", typeof(Matrix).FullName!);
+        viewProjection = Field(camera, "u", typeof(Matrix).FullName!);
+        frustum = Field(camera, "v", typeof(BoundingFrustum).FullName!);
+        forward = Field(camera, "ad", typeof(Vector3).FullName!);
+        position = Field(camera, "ae", typeof(Vector3).FullName!);
+    }
+
+    public bool Apply(Quaternion orientation, Vector3 translation, float tanX, float tanY)
+    {
+        Restore();
+        var sceneObject = scene.GetValue(null);
+        var rendererObject = renderer.GetValue(null);
+        var sceneValue = sceneObject is null ? null : sceneCamera.GetValue(sceneObject);
+        var rendererValue = rendererObject is null ? null : rendererCamera.GetValue(rendererObject);
+        var headset = Matrix.CreateTranslation(-translation) * Matrix.CreateFromQuaternion(Quaternion.Conjugate(orientation));
+        sceneSnapshot = ApplyCamera(sceneValue, headset, tanX, tanY);
+        if (!ReferenceEquals(sceneValue, rendererValue))
+            rendererSnapshot = ApplyCamera(rendererValue, headset, tanX, tanY);
+        return sceneSnapshot is not null || rendererSnapshot is not null;
+    }
+
+    public void Restore()
+    {
+        if (sceneSnapshot is { } savedScene)
+            Write(savedScene);
+        if (rendererSnapshot is { } savedRenderer)
+            Write(savedRenderer);
+        sceneSnapshot = null;
+        rendererSnapshot = null;
+    }
+
+    private Snapshot? ApplyCamera(object? camera, Matrix headset, float tanX, float tanY)
+    {
+        if (camera is null || projection.GetValue(camera) is not Matrix originalProjection ||
+            originalProjection.M34 >= -0.5f || originalProjection.M44 != 0)
+            return null;
+        var bounds = (BoundingFrustum)frustum.GetValue(camera)!;
+        var saved = new Snapshot(camera, (Matrix)view.GetValue(camera)!, (Matrix)inverseView.GetValue(camera)!,
+            originalProjection, (Matrix)viewProjection.GetValue(camera)!, bounds, bounds.Matrix,
+            (Vector3)forward.GetValue(camera)!, (Vector3)position.GetValue(camera)!);
+        var trackedView = saved.View * headset;
+        var inverse = Matrix.Invert(trackedView);
+        var trackedProjection = originalProjection;
+        trackedProjection.M11 = 1f / tanX;
+        trackedProjection.M22 = 1f / tanY;
+        var combined = trackedView * trackedProjection;
+        Write(new Snapshot(camera, trackedView, inverse, trackedProjection, combined, bounds, combined,
+            Vector3.TransformNormal(Vector3.Forward, inverse), inverse.Translation));
+        return saved;
+    }
+
+    private void Write(Snapshot state)
+    {
+        view.SetValue(state.Camera, state.View);
+        inverseView.SetValue(state.Camera, state.InverseView);
+        projection.SetValue(state.Camera, state.Projection);
+        viewProjection.SetValue(state.Camera, state.ViewProjection);
+        state.Frustum.Matrix = state.FrustumMatrix;
+        forward.SetValue(state.Camera, state.Forward);
+        position.SetValue(state.Camera, state.Position);
+    }
+
+    private static FieldInfo Field(Type type, string name, string fieldType, bool isStatic = false)
+    {
+        var flags = BindingFlags.Public | BindingFlags.NonPublic |
+            (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+        var field = type.GetField(name, flags);
+        return field?.FieldType.FullName == fieldType ? field
+            : throw new MissingFieldException(type.FullName, name);
+    }
+
+    private readonly record struct Snapshot(object Camera, Matrix View, Matrix InverseView,
+        Matrix Projection, Matrix ViewProjection, BoundingFrustum Frustum, Matrix FrustumMatrix,
+        Vector3 Forward, Vector3 Position);
+}

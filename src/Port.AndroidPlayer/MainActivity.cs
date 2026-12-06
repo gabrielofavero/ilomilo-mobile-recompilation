@@ -17,8 +17,12 @@ namespace Port.AndroidPlayer;
 
 // Keep the existing Android component name declared in AndroidManifest.xml.
 [Activity(Name = "crc643acfa217f08e6133.MainActivity")]
-public sealed class MainActivity : AndroidGameActivity
+public class MainActivity : AndroidGameActivity
 {
+#if ILOMILO_QUEST
+    private Quest.QuestPresentation? questPresentation;
+    private bool ImmersiveQuest => this is Quest.QuestActivity;
+#endif
     private const int PickXap = 101;
     private const int PickDonor = 102;
     private OriginalGameSession? session;
@@ -105,7 +109,11 @@ public sealed class MainActivity : AndroidGameActivity
                 return;
 
             void Continue() => FinishImport(game, upgrades);
-            if (upgrades.PendingCount > 0)
+            if (upgrades.PendingCount > 0
+#if ILOMILO_QUEST
+                && !ImmersiveQuest
+#endif
+                )
                 PromptForUpgrades(upgrades, Continue);
             else
                 Continue();
@@ -125,6 +133,17 @@ public sealed class MainActivity : AndroidGameActivity
     private void ReportImportError(Exception error)
     {
         LogStartupError(error, Path.Combine(FilesDir!.AbsolutePath, "game.log"));
+#if ILOMILO_QUEST
+        if (ImmersiveQuest)
+        {
+            using var setup = new Intent(this, typeof(MainActivity));
+            setup.SetAction(Intent.ActionMain);
+            setup.AddCategory("com.oculus.intent.category.2D");
+            StartActivity(setup);
+            Finish();
+            return;
+        }
+#endif
         ShowImportOptions(error is FileNotFoundException or InvalidDataException ? error.Message :
             "ilomilo could not read or prepare these files. See game.log in the app’s storage.");
     }
@@ -209,6 +228,13 @@ public sealed class MainActivity : AndroidGameActivity
 
     private void FinishImport(StagedGame game, EnhancedTextures upgrades)
     {
+#if ILOMILO_QUEST
+        if (ImmersiveQuest)
+        {
+            StartInLandscape(game, upgrades);
+            return;
+        }
+#endif
         if (game.Xap is not { } xap)
         {
             StartInLandscape(game, upgrades);
@@ -249,6 +275,18 @@ public sealed class MainActivity : AndroidGameActivity
 
     private void StartInLandscape(StagedGame prepared, EnhancedTextures upgrades)
     {
+#if ILOMILO_QUEST
+        if (!ImmersiveQuest)
+        {
+            using var launch = new Intent(this, typeof(Quest.QuestActivity));
+            launch.SetAction(Intent.ActionMain);
+            launch.AddCategory("com.oculus.intent.category.VR");
+            launch.AddCategory("org.khronos.openxr.intent.category.IMMERSIVE_HMD");
+            StartActivity(launch);
+            Finish();
+            return;
+        }
+#endif
         startWhenLandscape = () => StartGame(prepared, upgrades);
         var container = new FrameLayout(this);
         var notice = new TextView(this)
@@ -290,6 +328,9 @@ public sealed class MainActivity : AndroidGameActivity
             var features = PackageManager!;
             var emulatedTouch = features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureFaketouch) &&
                 !features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureTouchscreen);
+#if ILOMILO_QUEST
+            emulatedTouch = true; // The immersive host supplies touch events from OpenXR trigger actions.
+#endif
             if (features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureSensorAccelerometer) &&
                 GetSystemService(SensorService) is SensorManager sensors &&
                 sensors.GetDefaultSensor(SensorType.Accelerometer) is { } sensor)
@@ -299,7 +340,11 @@ public sealed class MainActivity : AndroidGameActivity
                 traceTouches: File.Exists(Path.Combine(files, "ProbeTouch")),
                 readAccelerometer: accelerometer is { } motion ? motion.Read : null, readSafeArea: ReadSafeArea,
                 enhancedContent: upgrades.BuildContentOverrides(), enableEmulatedTouch: emulatedTouch,
-                enhancedSongPaths: upgrades.ImportedSongs.Select(song => song.Path));
+                enhancedSongPaths: upgrades.ImportedSongs.Select(song => song.Path)
+#if ILOMILO_QUEST
+                , adaptEngine: Quest.QuestOverlayAssembly.Adapt
+#endif
+                );
             session.Record($"Android source: {prepared.Source}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
             foreach (var diagnostic in upgrades.Diagnostics)
                 session.Record(diagnostic);
@@ -325,6 +370,9 @@ public sealed class MainActivity : AndroidGameActivity
                 graphics.PreferredBackBufferHeight = size.Y;
                 graphics.ApplyChanges();
             };
+#if ILOMILO_QUEST
+            questPresentation = new Quest.QuestPresentation(this, session);
+#endif
             SetGameFullscreen(true);
             container.AddView(view, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
@@ -350,6 +398,10 @@ public sealed class MainActivity : AndroidGameActivity
 
     private void ReportStartupError(Exception error, string log)
     {
+#if ILOMILO_QUEST
+        questPresentation?.Dispose();
+        questPresentation = null;
+#endif
         accelerometer?.Dispose();
         accelerometer = null;
         music?.Dispose();
@@ -458,8 +510,14 @@ public sealed class MainActivity : AndroidGameActivity
 
         var landscape = container.Width > container.Height && container.Height > 0 &&
             (IsInMultiWindowMode || FullscreenDisplayIsLandscape());
+        var canStart = focused && landscape;
+#if ILOMILO_QUEST
+        // An immersive Activity can resume before its Android window receives ordinary focus.
+        landscape = container.Width > 0 && container.Height > 0;
+        canStart = landscape;
+#endif
         landscapeNotice!.Visibility = landscape ? ViewStates.Gone : ViewStates.Visible;
-        var shouldActivate = resumed && focused && landscape && !IsFinishing && !IsDestroyed;
+        var shouldActivate = resumed && canStart && !IsFinishing && !IsDestroyed;
         if (shouldActivate && startWhenLandscape is { } start)
         {
             startWhenLandscape = null;
@@ -571,6 +629,11 @@ public sealed class MainActivity : AndroidGameActivity
     protected override void OnDestroy()
     {
         var closingPanel = IsFinishing;
+#if ILOMILO_QUEST
+        closingPanel &= session is not null;
+        questPresentation?.Dispose();
+        questPresentation = null;
+#endif
         Resumed -= ActivityResumed;
         Paused -= ActivityPaused;
         resumed = false;
@@ -589,4 +652,12 @@ public sealed class MainActivity : AndroidGameActivity
         if (closingPanel)
             Android.OS.Process.KillProcess(Android.OS.Process.MyPid());
     }
+
+#if ILOMILO_QUEST
+    protected override void OnPause()
+    {
+        questPresentation?.Suspend();
+        base.OnPause();
+    }
+#endif
 }

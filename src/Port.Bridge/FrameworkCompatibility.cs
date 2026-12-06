@@ -72,6 +72,16 @@ public static class FrameworkCompatibility
 
     public static void EndOriginalDraw(Game game) => BridgeSession.Current.EndDraw?.Invoke(game);
 
+    public static void BeginScreenUi() => BridgeSession.Current.BeginUiLayer?.Invoke(false);
+
+    public static void BeginMenuUi() => BridgeSession.Current.BeginUiLayer?.Invoke(true);
+
+    public static void EndUi() => BridgeSession.Current.EndUiLayer?.Invoke();
+
+    public static RenderTarget2D CreatePreservedSceneTarget(GraphicsDevice device, int width, int height,
+        bool mipMap, SurfaceFormat color, DepthFormat depth) =>
+        new(device, width, height, mipMap, color, depth, 0, RenderTargetUsage.PreserveContents);
+
     public static void SetOriginalDrawTarget(GraphicsDevice device, RenderTarget2D? target) =>
         device.SetRenderTarget(target ?? BridgeSession.Current.PresentationTarget?.Invoke());
 

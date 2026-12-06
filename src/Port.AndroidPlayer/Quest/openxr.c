@@ -1,0 +1,707 @@
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <android/log.h>
+#include <jni.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define XR_USE_PLATFORM_ANDROID
+#define XR_USE_GRAPHICS_API_OPENGL_ES
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+#include "quest_input.h"
+
+#define TAG "IlomiloQuest"
+#define EYE_COUNT 2
+#define XR_CHECK(call) xr_ok((call), #call)
+
+typedef struct {
+    XrSwapchain handle;
+    XrSwapchainImageOpenGLESKHR *images;
+    int32_t width, height;
+    GLuint depth;
+} Eye;
+
+typedef struct {
+    XrPosef head;
+    float tan_x, tan_y;
+    QuestHand hands[QUEST_HANDS];
+    uint32_t focused;
+} SceneFrame;
+
+typedef struct {
+    XrPosef menu, hud;
+    uint32_t menu_texture, hud_texture, white_background;
+    float width, height, crop[4];
+} QuestUi;
+
+typedef struct {
+    EGLDisplay display;
+    EGLContext game_context, context;
+    EGLSurface surface;
+    XrInstance instance;
+    XrSession session;
+    XrSpace local, head_space;
+    QuestInput input;
+    Eye eyes[EYE_COUNT];
+    XrView views[EYE_COUNT];
+    XrTime frame_time;
+    SceneFrame frame;
+    bool running, focused, frame_open, touch_plus;
+    GLuint framebuffer, program, vao, vertices;
+    GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay;
+    GLint object_rotation, object_position, shift, scale, tint, ui_crop;
+} Quest;
+
+typedef struct {
+    EGLDisplay display;
+    EGLContext context;
+    EGLSurface draw, read;
+} Binding;
+
+static Binding current_binding(void)
+{
+    return (Binding){eglGetCurrentDisplay(), eglGetCurrentContext(),
+        eglGetCurrentSurface(EGL_DRAW), eglGetCurrentSurface(EGL_READ)};
+}
+
+static void restore_binding(Quest *quest, Binding binding)
+{
+    eglMakeCurrent(binding.display == EGL_NO_DISPLAY ? quest->display : binding.display,
+        binding.draw, binding.read, binding.context);
+}
+
+static bool use_context(Quest *quest)
+{
+    if (eglMakeCurrent(quest->display, quest->surface, quest->surface, quest->context))
+        return true;
+    __android_log_print(ANDROID_LOG_ERROR, TAG, "eglMakeCurrent failed: %#x", eglGetError());
+    return false;
+}
+
+static bool xr_ok(XrResult result, const char *operation)
+{
+    if (XR_SUCCEEDED(result))
+        return true;
+    __android_log_print(ANDROID_LOG_ERROR, TAG, "%s returned %d", operation, result);
+    return false;
+}
+
+static GLuint compile_shader(GLenum type, const char *source)
+{
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+    GLint success;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+    if (success)
+        return shader;
+    char log[1024];
+    glGetShaderInfoLog(shader, sizeof log, NULL, log);
+    __android_log_print(ANDROID_LOG_ERROR, TAG, "GL shader: %s", log);
+    glDeleteShader(shader);
+    return 0;
+}
+
+static bool create_renderer(Quest *quest)
+{
+    static const char vertex_source[] =
+        "#version 300 es\n"
+        "layout(location=0) in vec3 aPosition;\n"
+        "layout(location=1) in vec2 aUv;\n"
+        "uniform vec4 eyeRotation, objectRotation, fov;\n"
+        "uniform vec3 eyePosition, objectPosition, shift, scale;\n"
+        "uniform int overlay;\n"
+        "out vec2 uv;\n"
+        "vec3 rotate(vec4 q, vec3 p) { return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w*p); }\n"
+        "void main() {\n"
+        "  uv = aUv;\n"
+        "  if (overlay == 0) { gl_Position = vec4(aPosition.xy, 0.0, 1.0); return; }\n"
+        "  vec3 p = rotate(objectRotation, aPosition*scale+shift) + objectPosition - eyePosition;\n"
+        "  p = rotate(vec4(-eyeRotation.xyz, eyeRotation.w), p);\n"
+        "  gl_Position = vec4((2.0*p.x+(fov.y+fov.x)*p.z)/(fov.y-fov.x),\n"
+        "                     (2.0*p.y+(fov.w+fov.z)*p.z)/(fov.w-fov.z), -p.z-0.02, -p.z);\n"
+        "}\n";
+    static const char fragment_source[] =
+        "#version 300 es\n"
+        "precision highp float;\n"
+        "precision highp int;\n"
+        "uniform vec4 eyeRotation, centerRotation, fov;\n"
+        "uniform vec2 centerFov;\n"
+        "uniform int overlay;\n"
+        "uniform vec4 uiCrop;\n"
+        "uniform vec3 tint;\n"
+        "uniform sampler2D image;\n"
+        "in vec2 uv;\n"
+        "out vec4 color;\n"
+        "vec3 rotate(vec4 q, vec3 p) { return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w*p); }\n"
+        "vec3 linearize(vec3 v) { return mix(v/12.92, pow((v+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), v)); }\n"
+        "void main() {\n"
+        "  vec3 rgb;\n"
+        "  if (overlay == 2) {\n"
+        "    vec4 pixel = texture(image, uiCrop.xy + uv * uiCrop.zw);\n"
+        "    if (pixel.a <= 0.0) discard;\n"
+        "    color = vec4(linearize(clamp(pixel.rgb / pixel.a, 0.0, 1.0)) * pixel.a, pixel.a);\n"
+        "    return;\n"
+        "  }\n"
+        "  if (overlay == 1) rgb = tint * uv.x;\n"
+        "  else {\n"
+        "    vec3 ray = vec3(mix(fov.x, fov.y, uv.x), mix(fov.w, fov.z, uv.y), -1.0);\n"
+        "    ray = rotate(centerRotation, rotate(eyeRotation, ray));\n"
+        "    vec2 tc = vec2(0.5) + ray.xy * vec2(0.5, -0.5) / (-ray.z * centerFov);\n"
+        "    rgb = texture(image, clamp(tc, 0.0, 1.0)).rgb;\n"
+        "  }\n"
+        "  color = vec4(linearize(rgb), 1.0);\n"
+        "}\n";
+    GLuint vertex = compile_shader(GL_VERTEX_SHADER, vertex_source);
+    GLuint fragment = compile_shader(GL_FRAGMENT_SHADER, fragment_source);
+    quest->program = glCreateProgram();
+    if (vertex && fragment) {
+        glAttachShader(quest->program, vertex);
+        glAttachShader(quest->program, fragment);
+        glLinkProgram(quest->program);
+    }
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint success;
+    glGetProgramiv(quest->program, GL_LINK_STATUS, &success);
+    if (!success) {
+        char log[1024];
+        glGetProgramInfoLog(quest->program, sizeof log, NULL, log);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "GL link: %s", log);
+        return false;
+    }
+    quest->eye_rotation = glGetUniformLocation(quest->program, "eyeRotation");
+    quest->eye_position = glGetUniformLocation(quest->program, "eyePosition");
+    quest->fov = glGetUniformLocation(quest->program, "fov");
+    quest->center_rotation = glGetUniformLocation(quest->program, "centerRotation");
+    quest->center_fov = glGetUniformLocation(quest->program, "centerFov");
+    quest->overlay = glGetUniformLocation(quest->program, "overlay");
+    quest->object_rotation = glGetUniformLocation(quest->program, "objectRotation");
+    quest->object_position = glGetUniformLocation(quest->program, "objectPosition");
+    quest->shift = glGetUniformLocation(quest->program, "shift");
+    quest->scale = glGetUniformLocation(quest->program, "scale");
+    quest->tint = glGetUniformLocation(quest->program, "tint");
+    quest->ui_crop = glGetUniformLocation(quest->program, "uiCrop");
+
+    const float quad[] = {
+        -1,-1,0,0,1,  1,-1,0,1,1,  1,1,0,1,0,
+        -1,-1,0,0,1,  1,1,0,1,0,  -1,1,0,0,0
+    };
+    const float corners[8][3] = {
+        {-0.5f,-0.5f,-0.5f}, {0.5f,-0.5f,-0.5f}, {0.5f,0.5f,-0.5f}, {-0.5f,0.5f,-0.5f},
+        {-0.5f,-0.5f, 0.5f}, {0.5f,-0.5f, 0.5f}, {0.5f,0.5f, 0.5f}, {-0.5f,0.5f, 0.5f}
+    };
+    const int faces[6][4] = {{0,1,2,3}, {4,7,6,5}, {0,3,7,4}, {1,5,6,2}, {0,4,5,1}, {3,2,6,7}};
+    const int triangle[] = {0,1,2,0,2,3};
+    const float light[] = {0.85f, 0.68f, 0.78f, 0.92f, 0.62f, 1.0f};
+    float geometry[(6+36)*5];
+    memcpy(geometry, quad, sizeof quad);
+    for (int side = 0; side < 6; side++)
+        for (int i = 0; i < 6; i++) {
+            float *v = geometry + (6+side*6+i)*5;
+            memcpy(v, corners[faces[side][triangle[i]]], 3*sizeof *v);
+            v[3] = light[side];
+            v[4] = 0;
+        }
+
+    glGenFramebuffers(1, &quest->framebuffer);
+    for (int i = 0; i < EYE_COUNT; i++) {
+        Eye *eye = &quest->eyes[i];
+        glGenRenderbuffers(1, &eye->depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, eye->depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, eye->width, eye->height);
+    }
+    glGenVertexArrays(1, &quest->vao);
+    glBindVertexArray(quest->vao);
+    glGenBuffers(1, &quest->vertices);
+    glBindBuffer(GL_ARRAY_BUFFER, quest->vertices);
+    glBufferData(GL_ARRAY_BUFFER, sizeof geometry, geometry, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), NULL);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
+    return glGetError() == GL_NO_ERROR;
+}
+
+static bool create_context(Quest *quest, Binding game)
+{
+    quest->display = game.display;
+    quest->game_context = game.context;
+    EGLint config_id, count;
+    if (!eglQueryContext(game.display, game.context, EGL_CONFIG_ID, &config_id))
+        return false;
+    const EGLint select[] = {EGL_CONFIG_ID, config_id, EGL_NONE};
+    EGLConfig config;
+    if (!eglChooseConfig(game.display, select, &config, 1, &count) || count != 1)
+        return false;
+    const EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    quest->context = eglCreateContext(game.display, config, game.context, attributes);
+    if (quest->context == EGL_NO_CONTEXT)
+        return false;
+    const EGLint pbuffer[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    EGLint surface_type = 0;
+    eglGetConfigAttrib(game.display, config, EGL_SURFACE_TYPE, &surface_type);
+    if (surface_type & EGL_PBUFFER_BIT)
+        quest->surface = eglCreatePbufferSurface(game.display, config, pbuffer);
+    return use_context(quest);
+}
+
+static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSystemId *system)
+{
+    JavaVM *vm;
+    if ((*env)->GetJavaVM(env, &vm) != JNI_OK)
+        return false;
+    PFN_xrVoidFunction loader;
+    if (!XR_CHECK(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", &loader)))
+        return false;
+    XrLoaderInitInfoAndroidKHR init = {
+        .type = XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR, .applicationVM = vm, .applicationContext = activity
+    };
+    if (!XR_CHECK(((PFN_xrInitializeLoaderKHR)loader)((const XrLoaderInitInfoBaseHeaderKHR *)&init)))
+        return false;
+    const char *extensions[] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
+        XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME};
+    uint32_t count = 0;
+    if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, 0, &count, NULL)) && count) {
+        XrExtensionProperties *available = calloc(count, sizeof *available);
+        if (available) {
+            for (uint32_t i = 0; i < count; i++)
+                available[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+            if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, count, &count, available)))
+                for (uint32_t i = 0; i < count; i++)
+                    if (!strcmp(available[i].extensionName, XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME))
+                        quest->touch_plus = true;
+            free(available);
+        }
+    }
+    XrInstanceCreateInfoAndroidKHR android = {
+        .type = XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, .applicationVM = vm, .applicationActivity = activity
+    };
+    XrInstanceCreateInfo info = {
+        .type = XR_TYPE_INSTANCE_CREATE_INFO, .next = &android, .enabledExtensionCount = quest->touch_plus ? 3 : 2,
+        .enabledExtensionNames = extensions, .applicationInfo = {
+            .applicationName = "ilomilo Quest", .applicationVersion = 4, .apiVersion = XR_API_VERSION_1_0
+        }
+    };
+    XrSystemGetInfo system_info = {.type = XR_TYPE_SYSTEM_GET_INFO, .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
+    return XR_CHECK(xrCreateInstance(&info, &quest->instance)) &&
+        XR_CHECK(xrGetSystem(quest->instance, &system_info, system));
+}
+
+static bool create_session(Quest *quest, XrSystemId system)
+{
+    PFN_xrVoidFunction requirements;
+    if (!XR_CHECK(xrGetInstanceProcAddr(quest->instance, "xrGetOpenGLESGraphicsRequirementsKHR", &requirements)))
+        return false;
+    XrGraphicsRequirementsOpenGLESKHR graphic_limits = {.type = XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR};
+    if (!XR_CHECK(((PFN_xrGetOpenGLESGraphicsRequirementsKHR)requirements)(quest->instance, system, &graphic_limits)))
+        return false;
+    GLint major, minor;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (XR_MAKE_VERSION(major, minor, 0) < graphic_limits.minApiVersionSupported)
+        return false;
+
+    EGLint config_id, count;
+    if (!eglQueryContext(quest->display, quest->context, EGL_CONFIG_ID, &config_id))
+        return false;
+    const EGLint select[] = {EGL_CONFIG_ID, config_id, EGL_NONE};
+    XrGraphicsBindingOpenGLESAndroidKHR binding = {
+        .type = XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR,
+        .display = quest->display, .context = quest->context
+    };
+    if (!eglChooseConfig(quest->display, select, &binding.config, 1, &count) || count != 1)
+        return false;
+    XrSessionCreateInfo info = {.type = XR_TYPE_SESSION_CREATE_INFO, .next = &binding, .systemId = system};
+    XrReferenceSpaceCreateInfo local = {
+        .type = XR_TYPE_REFERENCE_SPACE_CREATE_INFO, .referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL,
+        .poseInReferenceSpace.orientation.w = 1.0f
+    };
+    if (!XR_CHECK(xrCreateSession(quest->instance, &info, &quest->session)) ||
+        !XR_CHECK(xrCreateReferenceSpace(quest->session, &local, &quest->local)))
+        return false;
+    local.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+    return XR_CHECK(xrCreateReferenceSpace(quest->session, &local, &quest->head_space)) &&
+        quest_input_create(&quest->input, quest->instance, quest->session, quest->touch_plus);
+}
+
+static bool create_swapchains(Quest *quest, XrSystemId system)
+{
+    XrViewConfigurationView views[EYE_COUNT] = {
+        {.type = XR_TYPE_VIEW_CONFIGURATION_VIEW}, {.type = XR_TYPE_VIEW_CONFIGURATION_VIEW}
+    };
+    uint32_t count;
+    if (!XR_CHECK(xrEnumerateViewConfigurationViews(quest->instance, system,
+            XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, EYE_COUNT, &count, views)) || count != EYE_COUNT)
+        return false;
+    if (!XR_CHECK(xrEnumerateSwapchainFormats(quest->session, 0, &count, NULL)) || !count)
+        return false;
+    int64_t *formats = calloc(count, sizeof *formats);
+    if (!formats)
+        return false;
+    bool success = XR_CHECK(xrEnumerateSwapchainFormats(quest->session, count, &count, formats));
+    int64_t format = 0;
+    if (success) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (formats[i] == GL_SRGB8_ALPHA8) {
+                format = GL_SRGB8_ALPHA8;
+                break;
+            }
+            if (formats[i] == GL_RGBA8)
+                format = GL_RGBA8;
+        }
+    }
+    free(formats);
+    if (!format)
+        return false;
+    for (int i = 0; i < EYE_COUNT; i++) {
+        Eye *eye = &quest->eyes[i];
+        eye->width = views[i].recommendedImageRectWidth;
+        eye->height = views[i].recommendedImageRectHeight;
+        XrSwapchainCreateInfo swap = {
+            .type = XR_TYPE_SWAPCHAIN_CREATE_INFO, .format = format,
+            .usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT,
+            .sampleCount = 1, .width = eye->width, .height = eye->height,
+            .faceCount = 1, .arraySize = 1, .mipCount = 1
+        };
+        if (!XR_CHECK(xrCreateSwapchain(quest->session, &swap, &eye->handle)) ||
+            !XR_CHECK(xrEnumerateSwapchainImages(eye->handle, 0, &count, NULL)) || !count)
+            return false;
+        eye->images = calloc(count, sizeof *eye->images);
+        if (!eye->images)
+            return false;
+        for (uint32_t j = 0; j < count; j++)
+            eye->images[j].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR;
+        if (!XR_CHECK(xrEnumerateSwapchainImages(eye->handle, count, &count,
+                (XrSwapchainImageBaseHeader *)eye->images)))
+            return false;
+    }
+    return true;
+}
+
+__attribute__((visibility("default"))) void quest_destroy(Quest *quest)
+{
+    if (!quest)
+        return;
+    Binding saved = current_binding();
+    bool current = quest->context != EGL_NO_CONTEXT && use_context(quest);
+    if (current) {
+        glDeleteFramebuffers(1, &quest->framebuffer);
+        glDeleteVertexArrays(1, &quest->vao);
+        glDeleteBuffers(1, &quest->vertices);
+        glDeleteProgram(quest->program);
+    }
+    for (int i = 0; i < EYE_COUNT; i++) {
+        if (current)
+            glDeleteRenderbuffers(1, &quest->eyes[i].depth);
+        if (quest->eyes[i].handle)
+            xrDestroySwapchain(quest->eyes[i].handle);
+        free(quest->eyes[i].images);
+    }
+    quest_input_destroy(&quest->input);
+    if (quest->head_space)
+        xrDestroySpace(quest->head_space);
+    if (quest->local)
+        xrDestroySpace(quest->local);
+    if (quest->session)
+        xrDestroySession(quest->session);
+    if (quest->input.set)
+        xrDestroyActionSet(quest->input.set);
+    if (quest->instance)
+        xrDestroyInstance(quest->instance);
+    if (current)
+        restore_binding(quest, saved);
+    if (quest->context != EGL_NO_CONTEXT)
+        eglDestroyContext(quest->display, quest->context);
+    if (quest->surface != EGL_NO_SURFACE)
+        eglDestroySurface(quest->display, quest->surface);
+    free(quest);
+}
+
+__attribute__((visibility("default"))) Quest *quest_create(JNIEnv *env, jobject activity)
+{
+    Binding game = current_binding();
+    if (game.context == EGL_NO_CONTEXT)
+        return NULL;
+    Quest *quest = calloc(1, sizeof *quest);
+    if (!quest)
+        return NULL;
+    XrSystemId system;
+    bool ok = create_instance(quest, env, activity, &system) &&
+        create_context(quest, game) && create_session(quest, system) &&
+        create_swapchains(quest, system) && create_renderer(quest);
+    if (quest->display != EGL_NO_DISPLAY)
+        restore_binding(quest, game);
+    if (!ok) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "OpenXR setup failed");
+        quest_destroy(quest);
+        return NULL;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR session created, %dx%d per eye",
+        quest->eyes[0].width, quest->eyes[0].height);
+    return quest;
+}
+
+static bool poll_events(Quest *quest)
+{
+    for (;;) {
+        XrEventDataBuffer event = {.type = XR_TYPE_EVENT_DATA_BUFFER};
+        XrResult result = xrPollEvent(quest->instance, &event);
+        if (result == XR_EVENT_UNAVAILABLE)
+            return true;
+        if (!xr_ok(result, "xrPollEvent"))
+            return false;
+        if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
+            return false;
+        if (event.type != XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
+            continue;
+        const XrEventDataSessionStateChanged *change = (const XrEventDataSessionStateChanged *)&event;
+        quest->focused = change->state == XR_SESSION_STATE_FOCUSED;
+        switch (change->state) {
+        case XR_SESSION_STATE_READY: {
+            XrSessionBeginInfo begin = {.type = XR_TYPE_SESSION_BEGIN_INFO,
+                .primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
+            if (!XR_CHECK(xrBeginSession(quest->session, &begin)))
+                return false;
+            quest->running = true;
+            break;
+        }
+        case XR_SESSION_STATE_STOPPING:
+            quest->running = false;
+            if (!XR_CHECK(xrEndSession(quest->session)))
+                return false;
+            break;
+        case XR_SESSION_STATE_EXITING:
+        case XR_SESSION_STATE_LOSS_PENDING:
+            return false;
+        default:
+            break;
+        }
+    }
+}
+
+static bool end_frame(Quest *quest, const XrCompositionLayerProjection *layer)
+{
+    const XrCompositionLayerBaseHeader *layers[] = {(const XrCompositionLayerBaseHeader *)layer};
+    XrFrameEndInfo end = {.type = XR_TYPE_FRAME_END_INFO, .displayTime = quest->frame_time,
+        .environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE, .layerCount = layer ? 1 : 0, .layers = layers};
+    quest->frame_open = false;
+    return XR_CHECK(xrEndFrame(quest->session, &end));
+}
+
+__attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame *output)
+{
+    if (eglGetCurrentContext() != quest->game_context)
+        return -2;
+    if (quest->frame_open && !end_frame(quest, NULL))
+        return -1;
+    if (!poll_events(quest))
+        return -1;
+    if (!quest->running)
+        return 0;
+    XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
+    XrFrameState frame = {.type = XR_TYPE_FRAME_STATE};
+    XrFrameBeginInfo begin = {.type = XR_TYPE_FRAME_BEGIN_INFO};
+    if (!XR_CHECK(xrWaitFrame(quest->session, &wait, &frame)) ||
+        !XR_CHECK(xrBeginFrame(quest->session, &begin)))
+        return -1;
+    quest->frame_time = frame.predictedDisplayTime;
+    quest->frame_open = true;
+    if (!frame.shouldRender)
+        return end_frame(quest, NULL) ? 0 : -1;
+
+    XrViewLocateInfo locate = {.type = XR_TYPE_VIEW_LOCATE_INFO,
+        .viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+        .displayTime = quest->frame_time, .space = quest->local};
+    XrViewState state = {.type = XR_TYPE_VIEW_STATE};
+    uint32_t count;
+    const XrViewStateFlags valid = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
+    for (int i = 0; i < EYE_COUNT; i++)
+        quest->views[i] = (XrView){.type = XR_TYPE_VIEW};
+    if (!XR_CHECK(xrLocateViews(quest->session, &locate, &state, EYE_COUNT, &count, quest->views))) {
+        end_frame(quest, NULL);
+        return -1;
+    }
+    if (count != EYE_COUNT || (state.viewStateFlags & valid) != valid)
+        return end_frame(quest, NULL) ? 0 : -1;
+    XrSpaceLocation head = {.type = XR_TYPE_SPACE_LOCATION};
+    const XrSpaceLocationFlags pose_valid = XR_SPACE_LOCATION_POSITION_VALID_BIT |
+        XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    if (!XR_CHECK(xrLocateSpace(quest->head_space, quest->local, quest->frame_time, &head))) {
+        end_frame(quest, NULL);
+        return -1;
+    }
+    if ((head.locationFlags & pose_valid) != pose_valid)
+        return end_frame(quest, NULL) ? 0 : -1;
+    SceneFrame *scene = &quest->frame;
+    *scene = (SceneFrame){.head = head.pose, .focused = quest->focused};
+    for (int i = 0; i < EYE_COUNT; i++) {
+        const XrFovf fov = quest->views[i].fov;
+        scene->tan_x = fmaxf(scene->tan_x, fmaxf(fabsf(tanf(fov.angleLeft)), fabsf(tanf(fov.angleRight))));
+        scene->tan_y = fmaxf(scene->tan_y, fmaxf(fabsf(tanf(fov.angleDown)), fabsf(tanf(fov.angleUp))));
+    }
+    // Source overscan allows for the minor orientation differences between the view poses.
+    scene->tan_x *= 1.04f;
+    scene->tan_y *= 1.04f;
+    if (quest->focused)
+        quest_input_locate(&quest->input, quest->session, quest->local, quest->frame_time, scene->hands);
+    *output = *scene;
+    return 1;
+}
+
+static void box(Quest *quest, XrPosef pose, XrVector3f offset, XrVector3f size, XrVector3f color)
+{
+    const XrQuaternionf q = pose.orientation;
+    const XrVector3f p = pose.position;
+    glUniform4f(quest->object_rotation, q.x, q.y, q.z, q.w);
+    glUniform3f(quest->object_position, p.x, p.y, p.z);
+    glUniform3f(quest->shift, offset.x, offset.y, offset.z);
+    glUniform3f(quest->scale, size.x, size.y, size.z);
+    glUniform3f(quest->tint, color.x, color.y, color.z);
+    glDrawArrays(GL_TRIANGLES, 6, 36);
+}
+
+static void draw_hand(Quest *quest, const QuestHand *hand, float distance, int side)
+{
+    const XrVector3f shell = {0.79f, 0.82f, 0.86f};
+    const XrVector3f dark = {0.16f, 0.20f, 0.24f};
+    XrVector3f accent = side ? (XrVector3f){1.0f, 0.68f, 0.30f} : (XrVector3f){0.30f, 0.81f, 1.0f};
+    if (hand->trigger >= 0.55f)
+        accent = (XrVector3f){1.0f, 0.95f, 0.58f};
+    if (hand->grip_valid) {
+        box(quest, hand->grip, (XrVector3f){0, -0.031f, 0.022f}, (XrVector3f){0.032f, 0.084f, 0.035f}, shell);
+        box(quest, hand->grip, (XrVector3f){0, 0.017f, -0.003f}, (XrVector3f){0.052f, 0.037f, 0.059f}, shell);
+        box(quest, hand->grip, (XrVector3f){0, 0.039f, -0.001f}, (XrVector3f){0.044f, 0.006f, 0.049f}, dark);
+        box(quest, hand->grip, (XrVector3f){0, 0.005f, -0.034f}, (XrVector3f){0.018f, 0.018f, 0.010f}, accent);
+    }
+    if (hand->aim_valid && distance > 0.08f) {
+        const float length = distance - 0.05f;
+        box(quest, hand->aim, (XrVector3f){0, 0, -0.05f - length * 0.5f},
+            (XrVector3f){0.0024f, 0.0024f, length}, accent);
+        if (distance < 5.9f)
+            box(quest, hand->aim, (XrVector3f){0, 0, -distance},
+                (XrVector3f){0.010f, 0.010f, 0.010f}, accent);
+    }
+}
+
+static void draw_ui(Quest *quest, const QuestUi *ui, XrPosef pose, GLuint texture)
+{
+    if (!texture)
+        return;
+    const XrQuaternionf q = pose.orientation;
+    const XrVector3f p = pose.position;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glUniform4f(quest->object_rotation, q.x, q.y, q.z, q.w);
+    glUniform3f(quest->object_position, p.x, p.y, p.z);
+    glUniform3f(quest->shift, 0, 0, 0);
+    glUniform3f(quest->scale, ui->width * 0.5f, ui->height * 0.5f, 1);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+static bool render_eye(Quest *quest, int eye_number, GLuint texture, const QuestUi *ui,
+    const float ray_lengths[QUEST_HANDS])
+{
+    Eye *eye = &quest->eyes[eye_number];
+    const XrView *view = &quest->views[eye_number];
+    XrSwapchainImageAcquireInfo acquire = {.type = XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    XrSwapchainImageWaitInfo wait = {.type = XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO, .timeout = XR_INFINITE_DURATION};
+    XrSwapchainImageReleaseInfo release = {.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    uint32_t index;
+    if (!XR_CHECK(xrAcquireSwapchainImage(eye->handle, &acquire, &index)) ||
+        !XR_CHECK(xrWaitSwapchainImage(eye->handle, &wait)))
+        return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, quest->framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye->images[index].image, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, eye->depth);
+    bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete) {
+        glViewport(0, 0, eye->width, eye->height);
+        glClearDepthf(1.0f);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        const XrQuaternionf q = view->pose.orientation;
+        const XrQuaternionf head = quest->frame.head.orientation;
+        const XrVector3f p = view->pose.position;
+        glUseProgram(quest->program);
+        glUniform4f(quest->eye_rotation, q.x, q.y, q.z, q.w);
+        glUniform3f(quest->eye_position, p.x, p.y, p.z);
+        glUniform4f(quest->fov, tanf(view->fov.angleLeft), tanf(view->fov.angleRight),
+            tanf(view->fov.angleDown), tanf(view->fov.angleUp));
+        glUniform4f(quest->center_rotation, -head.x, -head.y, -head.z, head.w);
+        glUniform2f(quest->center_fov, quest->frame.tan_x, quest->frame.tan_y);
+        glBindVertexArray(quest->vao);
+        glDisable(GL_DEPTH_TEST);
+        if (ui->white_background) {
+            glClearColor(1, 1, 1, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glUniform1i(quest->overlay, 0);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glUniform1i(quest->overlay, 2);
+        glUniform4fv(quest->ui_crop, 1, ui->crop);
+        draw_ui(quest, ui, ui->hud, ui->hud_texture);
+        draw_ui(quest, ui, ui->menu, ui->menu_texture);
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glUniform1i(quest->overlay, 1);
+        for (int i = 0; i < QUEST_HANDS; i++)
+            draw_hand(quest, &quest->frame.hands[i], ray_lengths[i], i);
+        glFlush();
+    }
+    return XR_CHECK(xrReleaseSwapchainImage(eye->handle, &release)) && complete;
+}
+
+__attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint texture, const QuestUi *ui,
+    float left_ray, float right_ray)
+{
+    if (!quest->frame_open)
+        return 0;
+    if (!texture)
+        return end_frame(quest, NULL) ? 0 : -1;
+    Binding saved = current_binding();
+    if (saved.context != quest->game_context)
+        return -2;
+    GLsync scene_ready = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    if (!scene_ready || !use_context(quest)) {
+        if (scene_ready)
+            glDeleteSync(scene_ready);
+        end_frame(quest, NULL);
+        return -1;
+    }
+    glWaitSync(scene_ready, 0, GL_TIMEOUT_IGNORED);
+    glDeleteSync(scene_ready);
+    const float ray_lengths[] = {left_ray, right_ray};
+    XrCompositionLayerProjectionView projections[EYE_COUNT];
+    bool complete = true;
+    for (int i = 0; i < EYE_COUNT; i++) {
+        if (!render_eye(quest, i, texture, ui, ray_lengths)) {
+            complete = false;
+            break;
+        }
+        projections[i] = (XrCompositionLayerProjectionView){.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW,
+            .pose = quest->views[i].pose, .fov = quest->views[i].fov, .subImage = {
+                .swapchain = quest->eyes[i].handle,
+                .imageRect.extent = {quest->eyes[i].width, quest->eyes[i].height}
+            }};
+    }
+    XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
+        .space = quest->local, .viewCount = EYE_COUNT, .views = projections};
+    bool ended = end_frame(quest, complete ? &layer : NULL);
+    // Prevent the game from overwriting the shared scene texture while the XR context reads it.
+    GLsync scene_read = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+    restore_binding(quest, saved);
+    if (scene_read) {
+        glWaitSync(scene_read, 0, GL_TIMEOUT_IGNORED);
+        glDeleteSync(scene_read);
+    }
+    return ended && complete && scene_read ? 1 : -1;
+}

@@ -64,6 +64,8 @@ public sealed class BridgeSession : IDisposable
     public bool? OfflineTrial { get; init; }
     public Action<Game>? BeginDraw { get; init; }
     public Action<Game>? EndDraw { get; init; }
+    public Action<bool>? BeginUiLayer { get; init; }
+    public Action? EndUiLayer { get; init; }
     public Func<RenderTarget2D?>? PresentationTarget { get; init; }
     public Func<Effect, Matrix, Matrix>? OverrideView { get; init; }
     public Func<Matrix, Matrix>? ExpandWorldProjection { get; init; }

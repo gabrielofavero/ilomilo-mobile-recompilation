@@ -14,10 +14,21 @@ internal sealed class PreparedAssemblies
     private static readonly string[] Cultures = ["de-DE", "es-ES", "fr-FR", "it-IT", "sv-SE"];
     private readonly Assembly[] game;
 
-    public PreparedAssemblies(string payload)
+    public PreparedAssemblies(string payload
+#if ILOMILO_QUEST
+        , Func<string, string>? adaptEngine = null
+#endif
+        )
     {
-        game = Names.Select(name => AssemblyLoadContext.Default.LoadFromAssemblyPath(
-            Path.GetFullPath(Path.Combine(payload, name + ".dll")))).ToArray();
+        game = Names.Select(name =>
+        {
+            var path = Path.GetFullPath(Path.Combine(payload, name + ".dll"));
+#if ILOMILO_QUEST
+            if (name == "IloMilo" && adaptEngine is not null)
+                path = adaptEngine(path);
+#endif
+            return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+        }).ToArray();
     }
 
     public Assembly Skinning => game[0];

@@ -24,7 +24,32 @@
     <IlomiloAndroidPackageArch Condition="'$(RuntimeIdentifier)' == 'android-arm64'">arm64</IlomiloAndroidPackageArch>
     <IlomiloAndroidPackageArch Condition="'$(RuntimeIdentifier)' == 'android-x64'">x64</IlomiloAndroidPackageArch>
     <IlomiloAndroidAudioDir>$(MSBuildProjectDirectory)/../../out/android-wma/$(RuntimeIdentifier)</IlomiloAndroidAudioDir>
+    <IlomiloAndroidApkName>ilomilo-$(ApplicationDisplayVersion)-$(IlomiloAndroidPackageArch)-android</IlomiloAndroidApkName>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(IlomiloQuest)' == 'true'">
+    <DefineConstants>$(DefineConstants);ILOMILO_QUEST</DefineConstants>
+    <AndroidManifest>Quest/AndroidManifest.xml</AndroidManifest>
+    <ApplicationId>org.ilomilo.recompilation.quest</ApplicationId>
+    <ApplicationTitle>ilomilo Quest</ApplicationTitle>
+    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
+    <IlomiloAndroidApkName>ilomilo-quest-poc</IlomiloAndroidApkName>
+    <IlomiloQuestNativeDir>$(MSBuildProjectDirectory)/../../out/android-quest/arm64-v8a</IlomiloQuestNativeDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IlomiloQuest)' != 'true'">
+    <Compile Remove="Quest/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IlomiloQuest)' == 'true'">
+    <AndroidNativeLibrary Include="$(IlomiloQuestNativeDir)/libIlomiloQuest.so;$(IlomiloQuestNativeDir)/libopenxr_loader.so"
+                          Abi="arm64-v8a" />
+    <AndroidAsset Include="$(IlomiloQuestNativeDir)/OpenXR-LICENSE" Link="Licenses/OpenXR.txt" />
+  </ItemGroup>
+  <Target Name="RequireIlomiloQuestNative" BeforeTargets="PrepareForBuild"
+          Condition="'$(IlomiloQuest)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(RuntimeIdentifier)' != 'android-arm64'" Text="The Quest proof of concept requires android-arm64." />
+    <Error Condition="!Exists('$(IlomiloQuestNativeDir)/libIlomiloQuest.so') Or !Exists('$(IlomiloQuestNativeDir)/libopenxr_loader.so')"
+           Text="Run scripts/build-quest.ps1 to compile the ARM64 OpenXR backend." />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="../Port.AndroidBridge/Port.AndroidBridge.csproj" AdditionalProperties="Configuration=Release" />
     <ProjectReference Include="../Port.Prepare/Port.Prepare.csproj" />
@@ -56,7 +81,7 @@
   <Target Name="ExportIlomiloApk" AfterTargets="_Sign"
           Condition="'$(Configuration)' == 'Release' And '$(AndroidPackageFormat)' == 'apk' And '$(IlomiloAndroidPackageArch)' != ''">
     <PropertyGroup>
-      <_IlomiloApkExport>$([System.IO.Path]::Combine('$(OutDir)', 'ilomilo-$(ApplicationDisplayVersion)-$(IlomiloAndroidPackageArch)-android.apk'))</_IlomiloApkExport>
+      <_IlomiloApkExport>$([System.IO.Path]::Combine('$(OutDir)', '$(IlomiloAndroidApkName).apk'))</_IlomiloApkExport>
     </PropertyGroup>
     <Copy SourceFiles="$(ApkFileSigned)" DestinationFiles="$(_IlomiloApkExport)" SkipUnchangedFiles="true" />
     <Message Importance="high" Text="ilomilo release package $(_IlomiloApkExport)" />

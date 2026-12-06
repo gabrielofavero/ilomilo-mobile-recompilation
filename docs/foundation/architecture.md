@@ -109,7 +109,7 @@ Treat assembly compatibility as an exact contract: inheritance, member signature
 
 Use shared bridge and hook source, compiled for each framework target. Stage 1 established MonoGame `3.8.6.1` as the DesktopGL and iOS smoke baseline and built the initial Android APK with the same version. Prefer one tested release across targets where packages permit it. See the [smoke host guide](smoke-hosts.md) for the toolchain pins.
 
-Keep platform input translation, gameplay updates, world and UI drawing, and final presentation distinct. Preserve the original camera and normal MonoGame runner for flat hosts. Expose offscreen render destinations and view overrides through focused, guarded hooks that follow the inspected IL. [Draw and camera evidence](../records/behavior-evidence.md) · [Cancelled Meta Quest 3 port plan](../plans/cancelled/2026-11-28-meta-quest-3.md)
+Keep platform input translation, gameplay updates, world and UI drawing, and final presentation distinct. Preserve the original camera and normal MonoGame runner for flat hosts. Expose offscreen render destinations and view overrides through focused, guarded hooks that follow the inspected IL. [Draw and camera evidence](../records/behavior-evidence.md) · [Meta Quest 3 port plan](../plans/in-progress/2026-11-28-meta-quest-3.md)
 
 ## Reuse from Zombies
 

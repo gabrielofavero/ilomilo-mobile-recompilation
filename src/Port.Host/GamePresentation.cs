@@ -8,6 +8,11 @@ using Microsoft.Xna.Framework.Input.Touch;
 
 namespace Port.Host;
 
+#if ILOMILO_QUEST
+internal readonly record struct ImmersiveFrame(RenderTarget2D Scene, RenderTarget2D? Menu,
+    RenderTarget2D? Hud, Vector4 UiRegion, bool Splash);
+#endif
+
 internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput, Func<int> updateCount,
     Func<int>? screen, Func<Game, Viewport, Rectangle>? readSafeArea, Action<int?> cancelOriginalTouches,
     Action<string> log) : IDisposable
@@ -35,6 +40,14 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private bool drawingSplash;
     private TimeSpan? originalFrameTime;
     private bool refreshSurface;
+#if ILOMILO_QUEST
+    private readonly Stack<UiBinding> uiBindings = new();
+    private RenderTarget2D? menuLayer, hudLayer;
+    private bool usedMenu, usedHud;
+    private int immersiveScreen;
+
+    private readonly record struct UiBinding(RenderTargetBinding[]? Targets, Viewport Viewport, Rectangle Scissor);
+#endif
 
     private bool Probing => probeOutput is not null && !captured;
 
@@ -90,6 +103,11 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         if (refreshSurface || target is null || target.GraphicsDevice != device ||
             target.Width != width || target.Height != height)
         {
+#if ILOMILO_QUEST
+            menuLayer?.Dispose();
+            hudLayer?.Dispose();
+            menuLayer = hudLayer = null;
+#endif
             target?.Dispose();
             if (refreshSurface || presenter?.GraphicsDevice != device)
             {
@@ -107,6 +125,11 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         presenter ??= new SpriteBatch(device);
         device.SetRenderTarget(target);
         device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Transparent, 1f, 0);
+#if ILOMILO_QUEST
+        usedMenu = usedHud = false;
+        immersiveScreen = currentScreen ?? 0;
+        BeginImmersiveDraw?.Invoke();
+#endif
     }
 
 #if IOS
@@ -125,6 +148,54 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 #endif
 
     public RenderTarget2D? Target() => previousTargets is null ? null : target;
+
+#if ILOMILO_QUEST
+    public Action? BeginImmersiveDraw { get; set; }
+    public Action<ImmersiveFrame>? EndImmersiveDraw { get; set; }
+    public Func<TouchCollection>? ReadImmersiveTouches { get; set; }
+    public bool UsesHudPointer => immersiveScreen == 11;
+    public bool IsSplash => drawingSplash;
+
+    public void BeginUiLayer(bool fixedMenu)
+    {
+        if (BeginImmersiveDraw is null || previousTargets is null || target is null)
+            return;
+        var device = target.GraphicsDevice;
+        var menu = fixedMenu || immersiveScreen is not (11 or 12);
+        ref var layer = ref (menu ? ref menuLayer : ref hudLayer);
+        ref var used = ref (menu ? ref usedMenu : ref usedHud);
+        layer ??= new RenderTarget2D(device, target.Width, target.Height, false,
+            SurfaceFormat.Color, DepthFormat.Depth24Stencil8, 0, RenderTargetUsage.PreserveContents);
+        var saved = device.GetRenderTargets();
+        if (saved.Length == 1 && ReferenceEquals(saved[0].RenderTarget, layer))
+        {
+            uiBindings.Push(default);
+            return;
+        }
+        var binding = new UiBinding(saved, device.Viewport, device.ScissorRectangle);
+        uiBindings.Push(binding);
+        device.SetRenderTarget(layer);
+        if (!used)
+        {
+            device.Clear(Color.Transparent);
+            used = true;
+        }
+        // The game binds its sprite transform before some nested pause-menu calls.
+        // Matching the scene viewport keeps those commands in their original coordinates.
+        device.Viewport = binding.Viewport;
+        device.ScissorRectangle = binding.Scissor;
+    }
+
+    public void EndUiLayer()
+    {
+        if (!uiBindings.TryPop(out var binding) || binding.Targets is null)
+            return;
+        var device = target!.GraphicsDevice;
+        device.SetRenderTargets(binding.Targets);
+        device.Viewport = binding.Viewport;
+        device.ScissorRectangle = binding.Scissor;
+    }
+#endif
 
     public Matrix WorldView(Effect effect, Matrix view)
     {
@@ -164,6 +235,15 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 
     public TouchCollection MapTouches(TouchCollection touches)
     {
+#if ILOMILO_QUEST
+        if (ReadImmersiveTouches is { } read)
+        {
+            var size = new Vector2(GameCanvas.OriginalWidth, GameCanvas.OriginalHeight);
+            return touchInput.Map(read(), screen?.Invoke(),
+                position => position * size, new Rectangle(0, 0, GameCanvas.OriginalWidth, GameCanvas.OriginalHeight),
+                position => position);
+        }
+#endif
         if (viewport.Width <= 0 || viewport.Height <= 0 || TouchPanel.DisplayWidth <= 0 || TouchPanel.DisplayHeight <= 0)
             return new TouchCollection([]);
 
@@ -194,6 +274,10 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         var sampler = device.SamplerStates[0];
         try
         {
+#if ILOMILO_QUEST
+            while (uiBindings.Count != 0)
+                EndUiLayer();
+#endif
             device.SetRenderTargets(previousTargets);
             device.Viewport = viewport;
             presenter!.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.LinearClamp);
@@ -201,6 +285,20 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             if (OperatingSystem.IsAndroid() && drawingSplash)
                 PresentSplashMargins(presenter, target!);
             presenter.End();
+#if ILOMILO_QUEST
+            if (usedMenu || usedHud)
+            {
+                presenter.Begin(blendState: BlendState.AlphaBlend, samplerState: SamplerState.LinearClamp);
+                if (usedHud)
+                    presenter.Draw(hudLayer!, Vector2.Zero, Color.White);
+                if (usedMenu)
+                    presenter.Draw(menuLayer!, Vector2.Zero, Color.White);
+                presenter.End();
+            }
+            var ui = new Vector4(canvas.UiOrigin.X / canvas.Width, canvas.UiOrigin.Y / canvas.Height,
+                GameCanvas.OriginalWidth / (float)canvas.Width, GameCanvas.OriginalHeight / (float)canvas.Height);
+            EndImmersiveDraw?.Invoke(new(target!, usedMenu ? menuLayer : null, usedHud ? hudLayer : null, ui, drawingSplash));
+#endif
             if (Probing && seenEffects.Count != 0)
             {
                 using var stream = File.Create(probeOutput + ".png");
@@ -248,6 +346,10 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 
     public void Dispose()
     {
+#if ILOMILO_QUEST
+        menuLayer?.Dispose();
+        hudLayer?.Dispose();
+#endif
         presenter?.Dispose();
         target?.Dispose();
     }

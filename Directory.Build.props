@@ -11,4 +11,9 @@
     <IlomiloIosBundleIdentifier>org.ilomilo.recompilation.smoke</IlomiloIosBundleIdentifier>
     <RestorePackagesPath>$(MSBuildThisFileDirectory)out/nuget</RestorePackagesPath>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Port.AndroidPlayer' And '$(IlomiloQuest)' == 'true'">
+    <BaseOutputPath>bin/quest/</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj/quest/</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
 </Project>

@@ -24,12 +24,20 @@ internal sealed class OriginalGameSession : IDisposable
         Func<(double X, double Y, double Z)?>? readAccelerometer = null,
         Func<Game, Viewport, Rectangle>? readSafeArea = null,
         IReadOnlyDictionary<string, byte[]>? enhancedContent = null,
-        bool enableEmulatedTouch = false, IEnumerable<string>? enhancedSongPaths = null)
+        bool enableEmulatedTouch = false, IEnumerable<string>? enhancedSongPaths = null
+#if ILOMILO_QUEST
+        , Func<string, string>? adaptEngine = null
+#endif
+        )
     {
         payload = Path.GetFullPath(payload);
         var contentRoot = Path.Combine(payload, "Content");
         var songPaths = enhancedSongPaths?.Select(Path.GetFullPath).ToHashSet(StringComparer.Ordinal);
-        var assemblies = new PreparedAssemblies(payload);
+        var assemblies = new PreparedAssemblies(payload
+#if ILOMILO_QUEST
+            , adaptEngine
+#endif
+            );
         OriginalLevelReader.Register(assemblies.Engine, assemblies.Skinning);
         var scaleToDisplay = OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
         if (scaleToDisplay)
@@ -73,6 +81,10 @@ internal sealed class OriginalGameSession : IDisposable
             ReadLocalLeaderboardScore = leaderboardScores.Read,
             BeginDraw = presentation is null ? null : presentation.Begin,
             EndDraw = presentation is null ? null : presentation.End,
+#if ILOMILO_QUEST
+            BeginUiLayer = presentation!.BeginUiLayer,
+            EndUiLayer = presentation!.EndUiLayer,
+#endif
             PresentationTarget = presentation is null ? null : presentation.Target,
             OverrideView = presentation is null ? null : presentation.WorldView,
             ExpandWorldProjection = scaleToDisplay ? presentation!.ExpandWorldProjection : null,
@@ -146,6 +158,9 @@ internal sealed class OriginalGameSession : IDisposable
     }
 
     public Game Game { get; }
+#if ILOMILO_QUEST
+    public GamePresentation ImmersivePresentation => presentation!;
+#endif
 
     public void Run()
     {

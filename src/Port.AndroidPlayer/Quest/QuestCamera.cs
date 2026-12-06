@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.Xna.Framework;
+using Port.Host;
 
 namespace Port.AndroidPlayer.Quest;
 
@@ -7,12 +8,16 @@ internal sealed class QuestCamera
 {
     private readonly FieldInfo scene, renderer, sceneCamera, rendererCamera;
     private readonly FieldInfo view, inverseView, projection, viewProjection, frustum, forward, position;
+    private readonly Func<int> screen;
     private Snapshot? sceneSnapshot, rendererSnapshot;
+    private Snapshot? frozenScene, frozenRenderer;
+    private int frozenScreen = int.MinValue;
 
     // The verified XAP stores the title/menu scene camera on a.as and the level renderer's
     // camera on a.bm. Change their cached matrices together before the original draw.
-    public QuestCamera(Game game)
+    public QuestCamera(Game game, Func<int> screen)
     {
+        this.screen = screen;
         var engine = game.GetType().BaseType!;
         scene = Field(engine, "ac", "a.as", isStatic: true);
         renderer = Field(engine, "ad", "a.bm", isStatic: true);
@@ -31,14 +36,26 @@ internal sealed class QuestCamera
     public bool Apply(Quaternion orientation, Vector3 translation, float tanX, float tanY)
     {
         Restore();
+        var currentScreen = screen();
+        if (currentScreen != frozenScreen)
+        {
+            frozenScreen = currentScreen;
+            frozenScene = null;
+            frozenRenderer = null;
+        }
+        // The original camera drifts over the title, menu and loading scenery. Holding that
+        // camera still avoids motion sickness while head tracking still moves the view.
+        var freeze = currentScreen is GamePresentation.ResumeLevelLoadingScreen or
+            GamePresentation.TitleScreen or GamePresentation.MenuLoadingScreen or
+            GamePresentation.LevelLoadingScreen or GamePresentation.FinishLoadingScreen;
         var sceneObject = scene.GetValue(null);
         var rendererObject = renderer.GetValue(null);
         var sceneValue = sceneObject is null ? null : sceneCamera.GetValue(sceneObject);
         var rendererValue = rendererObject is null ? null : rendererCamera.GetValue(rendererObject);
         var headset = Matrix.CreateTranslation(-translation) * Matrix.CreateFromQuaternion(Quaternion.Conjugate(orientation));
-        sceneSnapshot = ApplyCamera(sceneValue, headset, tanX, tanY);
+        sceneSnapshot = ApplyCamera(sceneValue, headset, tanX, tanY, ref frozenScene, freeze);
         if (!ReferenceEquals(sceneValue, rendererValue))
-            rendererSnapshot = ApplyCamera(rendererValue, headset, tanX, tanY);
+            rendererSnapshot = ApplyCamera(rendererValue, headset, tanX, tanY, ref frozenRenderer, freeze);
         return sceneSnapshot is not null || rendererSnapshot is not null;
     }
 
@@ -52,24 +69,28 @@ internal sealed class QuestCamera
         rendererSnapshot = null;
     }
 
-    private Snapshot? ApplyCamera(object? camera, Matrix headset, float tanX, float tanY)
+    private Snapshot? ApplyCamera(object? camera, Matrix headset, float tanX, float tanY,
+        ref Snapshot? frozen, bool freeze)
     {
         if (camera is null || projection.GetValue(camera) is not Matrix originalProjection ||
             originalProjection.M34 >= -0.5f || originalProjection.M44 != 0)
             return null;
         var bounds = (BoundingFrustum)frustum.GetValue(camera)!;
-        var saved = new Snapshot(camera, (Matrix)view.GetValue(camera)!, (Matrix)inverseView.GetValue(camera)!,
+        var live = new Snapshot(camera, (Matrix)view.GetValue(camera)!, (Matrix)inverseView.GetValue(camera)!,
             originalProjection, (Matrix)viewProjection.GetValue(camera)!, bounds, bounds.Matrix,
             (Vector3)forward.GetValue(camera)!, (Vector3)position.GetValue(camera)!);
+        var saved = freeze ? frozen ??= live : live;
+        if (!freeze)
+            frozen = null;
         var trackedView = saved.View * headset;
         var inverse = Matrix.Invert(trackedView);
-        var trackedProjection = originalProjection;
+        var trackedProjection = saved.Projection;
         trackedProjection.M11 = 1f / tanX;
         trackedProjection.M22 = 1f / tanY;
         var combined = trackedView * trackedProjection;
         Write(new Snapshot(camera, trackedView, inverse, trackedProjection, combined, bounds, combined,
             Vector3.TransformNormal(Vector3.Forward, inverse), inverse.Translation));
-        return saved;
+        return saved with { Frustum = bounds };
     }
 
     private void Write(Snapshot state)

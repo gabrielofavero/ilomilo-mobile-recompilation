@@ -10,6 +10,8 @@ Build 6 removes the touch HUD from the Quest view. The left thumbstick moves in 
 
 Build 7 requests controller meshes and textures from the Quest runtime via `XR_FB_render_model`. It draws the returned model at each controller's tracked grip pose and uses the original controller shapes as a fallback. The `IlomiloQuest` log records model support and which controller models load. [Meta runtime controller model documentation](https://developers.meta.com/vr/documentation/unity/unity-runtime-controller/)
 
+Build 8 holds the original scenery camera still on the title, menu and loading screens. The game slowly pans that camera, which moves the whole room in VR and can cause motion sickness. The Quest host keeps the camera pose from when each screen opens and reapplies it every frame. Head tracking and controller pointing continue to work, and gameplay and pause keep the live camera.
+
 The soundtrack follows the game's active song. The Quest host downmixes the imported 16-bit PCM WAV to an OpenAL mono stream and places it in front of the starting view. Turn your head to check its direction. Use the on-device XAP import for this check so the audio is prepared as PCM WAV.
 
 ## Build and sideload
@@ -69,3 +71,9 @@ SHA-256 `65e2b66bb664c41d5e3764e77ef9d0b95cb506d51160448d2bfd8fe72881ef6f`.
 Version 0.6.0 passed Android v2/v3 signing, signer continuity, ARM64 archive verification, and 16 KiB alignment checks for the APK and Quest renderer. A fixture with mocked OpenXR and OpenGL calls verified controller path enumeration, GLB transforms, shared Basis/KTX2 texture decoding, transparency, model caching, and fallback on invalid model data. The signed APK includes the controller model permission and decoder notices. The models supplied by the physical headset still need verification.
 
 SHA-256 `00ceb234a97acd271d0cd4b926f6d8d8930dc155801b1844ba5873dafa025184`.
+
+## Build 8 validation
+
+Version 0.7.0 passed Android v2/v3 signing, signer continuity, 16 KiB ZIP alignment, ARM64 archive checks, and the single immersive launcher check. The host holds the original scenery camera on the title, menu and loading screens while gameplay and pause keep the live camera. The prepared engine and its overlay hooks are unchanged. Stationary scenery, head tracking and controller pointing still need physical-headset verification.
+
+SHA-256 `92f707e7e17786eb7488feb11de7f25e1b658ea44ef7c173888b3bb626140895`.

@@ -17,6 +17,7 @@ internal sealed class OriginalGameSession : IDisposable
     private readonly GamePresentation? presentation;
     private readonly EventHandler<EventArgs>? originalMediaStateChanged;
     private readonly EventHandler<EventArgs>? originalActiveSongChanged;
+    private Func<int>? screenReader;
     private GraphicsDevice? graphicsDevice;
     private IGraphicsDeviceService? androidGraphics;
     private bool musicSuspended;
@@ -65,6 +66,7 @@ internal sealed class OriginalGameSession : IDisposable
             .GetMethod("c", staticGameMembers, Type.EmptyTypes)?.CreateDelegate<Action>()
             ?? throw new MissingMethodException("a.bt", "c") : null;
         int GetScreen() => Convert.ToInt32(screen!.GetValue(Game));
+        screenReader = screen is null ? null : GetScreen;
 #if ILOMILO_QUEST
         if (adaptEngine is not null)
         {
@@ -186,6 +188,7 @@ internal sealed class OriginalGameSession : IDisposable
     }
 
     public Game Game { get; }
+    public int Screen => screenReader?.Invoke() ?? -1;
 #if ILOMILO_QUEST
     public GamePresentation ImmersivePresentation => presentation!;
     public Action? RequestImmersivePause { get; }

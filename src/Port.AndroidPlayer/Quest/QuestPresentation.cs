@@ -36,7 +36,7 @@ internal sealed class QuestPresentation : IDisposable
         this.activity = activity;
         this.session = session;
         audio = new(session.Record);
-        camera = new(session.Game);
+        camera = new(session.Game, () => session.Screen);
         var presentation = session.ImmersivePresentation;
         presentation.BeginImmersiveDraw = Begin;
         presentation.EndImmersiveDraw = Present;

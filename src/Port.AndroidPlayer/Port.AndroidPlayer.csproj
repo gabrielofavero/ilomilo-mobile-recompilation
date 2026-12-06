@@ -31,8 +31,8 @@
     <AndroidManifest>Quest/AndroidManifest.xml</AndroidManifest>
     <ApplicationId>org.ilomilo.recompilation.quest</ApplicationId>
     <ApplicationTitle>ilomilo Quest</ApplicationTitle>
-    <ApplicationVersion>7</ApplicationVersion>
-    <ApplicationDisplayVersion>0.6.0</ApplicationDisplayVersion>
+    <ApplicationVersion>8</ApplicationVersion>
+    <ApplicationDisplayVersion>0.7.0</ApplicationDisplayVersion>
     <IlomiloAndroidApkName>ilomilo-quest-poc</IlomiloAndroidApkName>
     <IlomiloQuestNativeDir>$(MSBuildProjectDirectory)/../../out/android-quest/arm64-v8a</IlomiloQuestNativeDir>
   </PropertyGroup>

@@ -21,10 +21,10 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     Action<string> log) : IDisposable
 {
     public const int TitleScreen = 6;
-    private const int ResumeLevelLoadingScreen = 2;
-    private const int MenuLoadingScreen = 7;
-    private const int LevelLoadingScreen = 8;
-    private const int FinishLoadingScreen = 9;
+    internal const int ResumeLevelLoadingScreen = 2;
+    internal const int MenuLoadingScreen = 7;
+    internal const int LevelLoadingScreen = 8;
+    internal const int FinishLoadingScreen = 9;
     private static readonly TimeSpan TransitionFrameTime = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60);
     private volatile GameCanvas canvas = new(GameCanvas.OriginalWidth, GameCanvas.OriginalHeight);
     private readonly int gameThread = Environment.CurrentManagedThreadId;

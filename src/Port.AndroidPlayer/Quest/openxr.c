@@ -75,7 +75,6 @@ typedef struct {
     // The requested mode is applied at a frame boundary; -1 means no change is pending.
     int32_t passthrough_request;
     bool passthrough_supported, passthrough_active, alpha_blend_supported;
-    uint32_t frames, submits;
     GLuint framebuffer, program, vao, vertices;
     GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay, scene_alpha;
     GLint object_rotation, object_position, shift, scale, tint, ui_crop, model_color, model_style;
@@ -338,7 +337,7 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
     XrInstanceCreateInfo info = {
         .type = XR_TYPE_INSTANCE_CREATE_INFO, .next = &android, .enabledExtensionCount = enabled,
         .enabledExtensionNames = extensions, .applicationInfo = {
-            .applicationName = "ilomilo Quest", .applicationVersion = 8, .apiVersion = XR_API_VERSION_1_0
+            .applicationName = "ilomilo", .applicationVersion = 9, .apiVersion = XR_API_VERSION_1_0
         }
     };
     XrSystemGetInfo system_info = {.type = XR_TYPE_SYSTEM_GET_INFO, .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
@@ -780,11 +779,6 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
     if (quest->focused)
         quest_input_locate(&quest->input, quest->session, quest->local, quest->frame_time, scene->hands, &scene->controls);
     *output = *scene;
-    quest->frames++;
-    if (quest->frames % 300 == 0)
-        __android_log_print(ANDROID_LOG_INFO, TAG, "Frame %u, %u submitted, %s, focused %d",
-            quest->frames, quest->submits, quest->passthrough_active ? "mixed reality" : "full VR",
-            quest->focused);
     return 1;
 }
 
@@ -964,10 +958,8 @@ __attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint tex
         glWaitSync(scene_read, 0, GL_TIMEOUT_IGNORED);
         glDeleteSync(scene_read);
     }
-    if (ended && complete) {
-        quest->submits++;
+    if (ended && complete)
         return 1;
-    }
     __android_log_print(ANDROID_LOG_ERROR, TAG, "Submit failed: ended %d, eyes %d, fence %d",
         ended, complete, scene_read != NULL);
     return -1;

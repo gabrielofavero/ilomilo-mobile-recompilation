@@ -322,8 +322,7 @@ public class MainActivity : AndroidGameActivity
     private void StartGame(StagedGame prepared, EnhancedTextures upgrades)
     {
         var files = FilesDir!.AbsolutePath;
-        // TEMPORARY DIAGNOSTIC: keep the session log on shared storage so adb can read it.
-        var log = Path.Combine(GetExternalFilesDir(null)?.AbsolutePath ?? files, "game.log");
+        var log = Path.Combine(files, "game.log");
         try
         {
             var features = PackageManager!;

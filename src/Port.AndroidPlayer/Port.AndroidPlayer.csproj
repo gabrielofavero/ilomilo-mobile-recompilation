@@ -29,8 +29,8 @@
   <PropertyGroup Condition="'$(IlomiloQuest)' == 'true'">
     <DefineConstants>$(DefineConstants);ILOMILO_QUEST</DefineConstants>
     <AndroidManifest>Quest/AndroidManifest.xml</AndroidManifest>
-    <ApplicationId>org.ilomilo.recompilation.quest</ApplicationId>
-    <ApplicationTitle>ilomilo Quest</ApplicationTitle>
+    <ApplicationId>org.ilomilo.mobile.quest</ApplicationId>
+    <ApplicationTitle>ilomilo</ApplicationTitle>
     <ApplicationVersion>9</ApplicationVersion>
     <ApplicationDisplayVersion>0.8.0</ApplicationDisplayVersion>
     <IlomiloAndroidApkName>ilomilo-quest-poc</IlomiloAndroidApkName>

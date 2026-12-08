@@ -186,6 +186,10 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     {
         if (BeginImmersiveDraw is null || previousTargets is null || target is null)
             return;
+        // The title composes its logo, artwork and legal line as one view, so its interface stays
+        // in the scene target instead of moving onto a panel in front of the player.
+        if (immersiveScreen == TitleScreen)
+            return;
         var device = target.GraphicsDevice;
         var menu = fixedMenu || immersiveScreen is not (11 or 12);
         // Pause menus can nest inside the gameplay sprite batch. Route the surrounding

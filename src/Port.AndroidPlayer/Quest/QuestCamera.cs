@@ -13,6 +13,8 @@ internal sealed class QuestCamera
     private Snapshot? sceneSnapshot, rendererSnapshot;
     private Snapshot? frozenScene, frozenRenderer;
     private int frozenScreen = int.MinValue;
+    // The title composition sits close to the eye, so the view steps back by this many game units.
+    private const float TitlePullback = 0.75f;
 
     // The verified XAP stores the title/menu scene camera on a.as and the level renderer's
     // camera on a.bm. Change their cached matrices together before the original draw.
@@ -48,22 +50,28 @@ internal sealed class QuestCamera
             frozenScene = null;
             frozenRenderer = null;
         }
-        // The original camera drifts over the title, menu and loading scenery. Holding that
-        // camera still avoids motion sickness while head tracking still moves the view.
+        // The original camera drifts over the menu and loading scenery. Holding that camera
+        // still avoids motion sickness while head tracking still moves the view. The title keeps
+        // its own camera because the game poses the title logo against it every update.
         var freeze = currentScreen is GamePresentation.ResumeLevelLoadingScreen or
-            GamePresentation.TitleScreen or GamePresentation.MenuLoadingScreen or
-            GamePresentation.LevelLoadingScreen or GamePresentation.FinishLoadingScreen;
+            GamePresentation.MenuLoadingScreen or GamePresentation.LevelLoadingScreen or
+            GamePresentation.FinishLoadingScreen;
         var sceneObject = scene.GetValue(null);
         var rendererObject = renderer.GetValue(null);
         var sceneValue = sceneObject is null ? null : sceneCamera.GetValue(sceneObject);
         var rendererValue = rendererObject is null ? null : rendererCamera.GetValue(rendererObject);
         var headset = Matrix.CreateTranslation(-translation) * Matrix.CreateFromQuaternion(Quaternion.Conjugate(orientation));
+        // The title poses its logo and scenery a fixed distance from the camera, so the view steps
+        // back a little to leave the composition further away without moving the flat interface.
+        if (currentScreen == GamePresentation.TitleScreen)
+            headset *= Matrix.CreateTranslation(0, 0, -TitlePullback);
         sceneSnapshot = ApplyCamera(sceneValue, headset, tanX, tanY, ref frozenScene, freeze);
         if (!ReferenceEquals(sceneValue, rendererValue))
             rendererSnapshot = ApplyCamera(rendererValue, headset, tanX, tanY, ref frozenRenderer, freeze);
         return sceneSnapshot is not null || rendererSnapshot is not null;
     }
 
+    // The game poses its own views against this camera, so screens drawn around it follow it.
     public void Restore()
     {
         if (sceneSnapshot is { } savedScene)

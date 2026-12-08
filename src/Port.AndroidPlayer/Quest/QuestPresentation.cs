@@ -10,6 +10,7 @@ namespace Port.AndroidPlayer.Quest;
 
 internal sealed class QuestPresentation : IDisposable
 {
+    private static readonly Vector2 ViewCenter = new(0.5f);
     private static readonly FieldInfo GlTexture = typeof(Texture).GetField("glTexture",
         BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new MissingFieldException(typeof(Texture).FullName, "glTexture");
@@ -35,23 +36,10 @@ internal sealed class QuestPresentation : IDisposable
     private bool ready, failed, submitted;
     private int failures;
 
-    // TEMPORARY DIAGNOSTIC: cycles the display mode so the switch can be checked without a controller.
-    private readonly bool autoMode;
-    private int autoFrames;
-    private readonly string? dumpDirectory;
-    private int dumps, dumpFrames;
-
     public QuestPresentation(MainActivity activity, OriginalGameSession session)
     {
         this.activity = activity;
         this.session = session;
-        autoMode = activity.GetExternalFilesDir(null) is { } external &&
-            File.Exists(Path.Combine(external.AbsolutePath, "QuestAutoMode"));
-        if (activity.GetExternalFilesDir(null) is { } dump && File.Exists(Path.Combine(dump.AbsolutePath, "QuestDump")))
-        {
-            dumpDirectory = Path.Combine(dump.AbsolutePath, "dumps");
-            Directory.CreateDirectory(dumpDirectory);
-        }
         audio = new(session.Record);
         camera = new(session.Game, () => session.Screen);
         zoom = new(session.Game);
@@ -107,14 +95,9 @@ internal sealed class QuestPresentation : IDisposable
             if (!presentation.IsSplash)
                 camera.Apply(frame.Head.Orientation, frame.Head.Position, frame.TanX, frame.TanY);
             SampleModeControls(frame.Focused != 0);
-            // TEMPORARY DIAGNOSTIC: alternate the display mode every five seconds.
-            if (autoMode && (frame.Passthrough & 1) != 0 && ++autoFrames % 300 == 0)
-                ToggleMode();
             var recentered = frame.Recentered != 0;
             if (!menuAnchored || recentered || wasSplash != presentation.IsSplash)
-            {
                 menuPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation);
-            }
             wasSplash = presentation.IsSplash;
             if (frame.Focused != 0)
             {
@@ -128,7 +111,13 @@ internal sealed class QuestPresentation : IDisposable
                     pointer.Sample(frame.Left.Trigger, left.Point, frame.Right.Trigger, right.Point);
                 }
                 else
+                {
                     rayLengths = Vector2.Zero;
+                    // The title draws its interface in the game view instead of a panel, and the
+                    // original title advances on a touch anywhere, so a trigger tap is enough.
+                    if (session.Screen == GamePresentation.TitleScreen)
+                        pointer.Sample(frame.Left.Trigger, ViewCenter, frame.Right.Trigger, ViewCenter);
+                }
             }
             else
             {
@@ -208,8 +197,6 @@ internal sealed class QuestPresentation : IDisposable
 
     private void ToggleMode()
     {
-        // TEMPORARY DIAGNOSTIC: record every key press so menu behaviour can be verified.
-        session.Record($"Display mode key on screen {session.Screen}, support {frame.Passthrough & 1}.");
         if ((frame.Passthrough & 1) == 0)
         {
             if (!passthroughReported)
@@ -289,17 +276,8 @@ internal sealed class QuestPresentation : IDisposable
         if (!ready)
             return;
         ready = false;
-        // TEMPORARY DIAGNOSTIC: capture the scene texture so the mixed reality alpha can be checked.
         try
         {
-            if (dumpDirectory is not null && dumps < 12 && ++dumpFrames % 300 == 0)
-            {
-                dumps++;
-                var name = $"scene-{(passthrough ? "mr" : "vr")}-{session.Screen}-mode{backgroundMode}-{dumps}.png";
-                using var stream = File.Create(Path.Combine(dumpDirectory, name));
-                scene.Scene.SaveAsPng(stream, scene.Scene.Width, scene.Scene.Height);
-                session.Record($"Dumped {name}.");
-            }
             var hasMenu = scene.Menu is not null;
             if (menuAnchored != hasMenu)
                 CancelPointer();

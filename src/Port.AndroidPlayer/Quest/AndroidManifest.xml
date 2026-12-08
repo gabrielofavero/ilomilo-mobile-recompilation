@@ -16,7 +16,7 @@
     <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
     <activity android:name="crc643acfa217f08e6133.MainActivity" android:exported="false"
               android:configChanges="density|keyboardHidden|orientation|smallestScreenSize|screenLayout|screenSize|uiMode"
-              android:label="ilomilo Quest Setup" android:launchMode="singleTask" android:screenOrientation="user">
+              android:label="ilomilo Setup" android:launchMode="singleTask" android:screenOrientation="user">
       <layout android:defaultWidth="1000dp" android:defaultHeight="600dp" />
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
@@ -24,9 +24,9 @@
         <category android:name="com.oculus.intent.category.2D" />
       </intent-filter>
     </activity>
-    <activity android:name="org.ilomilo.recompilation.quest.QuestActivity" android:exported="true"
+    <activity android:name="org.ilomilo.mobile.quest.QuestActivity" android:exported="true"
               android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|smallestScreenSize|screenLayout|screenSize|uiMode"
-              android:label="ilomilo Quest" android:launchMode="singleTask"
+              android:label="ilomilo" android:launchMode="singleTask"
               android:resizeableActivity="false" android:screenOrientation="landscape">
       <meta-data android:name="com.oculus.vr.focusaware" android:value="true" />
       <intent-filter>

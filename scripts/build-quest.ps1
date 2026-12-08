@@ -101,7 +101,7 @@ $aapt = Join-Path $tools 'aapt2.exe'
 $badging = & $aapt dump badging $apk
 if ($LASTEXITCODE) { throw 'Could not read the Quest APK metadata.' }
 $launchers = @($badging -match '^launchable-activity:')
-if ($launchers.Count -ne 1 -or $launchers[0] -notmatch "name='org\.ilomilo\.recompilation\.quest\.QuestActivity'") {
+if ($launchers.Count -ne 1 -or $launchers[0] -notmatch "name='org\.ilomilo\.mobile\.quest\.QuestActivity'") {
     throw 'The Quest APK must have one launcher entry for the immersive activity.'
 }
 $manifest = & $aapt dump xmltree --file AndroidManifest.xml $apk

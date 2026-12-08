@@ -8,6 +8,7 @@ internal sealed class QuestCamera
 {
     private readonly FieldInfo scene, renderer, sceneCamera, rendererCamera;
     private readonly FieldInfo view, inverseView, projection, viewProjection, frustum, forward, position;
+    private readonly FieldInfo skybox, vignette;
     private readonly Func<int> screen;
     private Snapshot? sceneSnapshot, rendererSnapshot;
     private Snapshot? frozenScene, frozenRenderer;
@@ -23,6 +24,10 @@ internal sealed class QuestCamera
         renderer = Field(engine, "ad", "a.bm", isStatic: true);
         sceneCamera = Field(scene.FieldType, "aa", "a.an");
         rendererCamera = Field(renderer.FieldType, "q", "a.an");
+        // The renderer's skybox and vignette switches remove the world backdrop and the screen
+        // darkening while the level geometry, characters and props keep drawing.
+        skybox = Field(renderer.FieldType, "z", typeof(bool).FullName!, isStatic: true);
+        vignette = Field(renderer.FieldType, "u", typeof(bool).FullName!, isStatic: true);
         var camera = sceneCamera.FieldType;
         view = Field(camera, "r", typeof(Matrix).FullName!);
         inverseView = Field(camera, "s", typeof(Matrix).FullName!);
@@ -67,6 +72,12 @@ internal sealed class QuestCamera
             Write(savedRenderer);
         sceneSnapshot = null;
         rendererSnapshot = null;
+    }
+
+    public void SetBackdropHidden(bool hidden)
+    {
+        skybox.SetValue(null, hidden);
+        vignette.SetValue(null, hidden);
     }
 
     private Snapshot? ApplyCamera(object? camera, Matrix headset, float tanX, float tanY,

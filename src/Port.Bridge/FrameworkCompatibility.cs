@@ -40,6 +40,10 @@ public static class FrameworkCompatibility
     public static void SetUiViewport(GraphicsDevice device, Viewport viewport) =>
         device.Viewport = BridgeSession.Active?.OffsetUiViewport?.Invoke(viewport) ?? viewport;
 
+    public static void ClearOriginalScene(GraphicsDevice device, ClearOptions options, Color color,
+        float depth, int stencil) =>
+        device.Clear(options, BridgeSession.Active?.SceneClearColor?.Invoke(color) ?? color, depth, stencil);
+
     public static Matrix CreateWorldPerspective(float fieldOfView, float aspectRatio, float near, float far) =>
         WorldProjection(Matrix.CreatePerspectiveFieldOfView(fieldOfView, aspectRatio, near, far));
 

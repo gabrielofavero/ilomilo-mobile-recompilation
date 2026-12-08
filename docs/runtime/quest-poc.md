@@ -6,11 +6,17 @@ Build 4 presents menus and loading interfaces on a world-fixed panel. The HUD fo
 
 Build 5 requests eye swapchains at 125% of OpenXR's recommended dimensions, within the runtime and graphics limits. On the standard Quest 3 recommendation of 1680×1760, this requests 2100×2200 per eye. The shared scene renders into its own texture. Its size accounts for the portion each eye samples, so the scene can supply the eye buffers with that pixel density. The menu and HUD keep separate Android-window-sized textures. [Meta render scale documentation](https://developers.meta.com/vr/essentials/render-scale/)
 
-Build 6 removes the touch HUD from the Quest view. The left thumbstick moves in the four original arrow directions. The left **Menu** button opens the pause menu, **A** picks up or puts down a box, and **B** switches characters. The right thumbstick uses the original camera gestures. Flick and release it horizontally to turn the camera, or hold it up or down to tilt the view.
+Build 6 removes the touch HUD from the Quest view. The left thumbstick moves in the four original arrow directions. The left **Menu** button opens the pause menu, **A** picks up or puts down a box, and **B** switches characters. The right thumbstick uses the original camera gestures. Flick and release it horizontally to turn the camera, or hold it up or down to tilt the view. **X** switches the display between Full VR and Mixed Reality, and **Y** cycles the camera zoom options that the touch build reached by pinching.
 
 Build 7 requests controller meshes and textures from the Quest runtime via `XR_FB_render_model`. It draws the returned model at each controller's tracked grip pose and uses the original controller shapes as a fallback. The `IlomiloQuest` log records model support and which controller models load. [Meta runtime controller model documentation](https://developers.meta.com/vr/documentation/unity/unity-runtime-controller/)
 
 Build 8 holds the original scenery camera still on the title, menu and loading screens. The game slowly pans that camera, which moves the whole room in VR and can cause motion sickness. The Quest host keeps the camera pose from when each screen opens and reapplies it every frame. Head tracking and controller pointing continue to work, and gameplay and pause keep the live camera.
+
+Build 9 adds the **X** display-mode switch and the **Y** zoom cycle. Mixed Reality submits an `XR_FB_passthrough` reconstruction layer as an underlay, requests `XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND`, and blends the projection layer with `XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT`. The renderer's skybox and vignette switches remove only the world backdrop and the screen darkening, so the level geometry, characters and props stay 3D. The host clears the scene colour to transparent and the compositor premultiplies the scene alpha, so passthrough shows wherever the level draws no geometry. **X** leaves Full VR active and logs one message when the headset reports no passthrough support. Suspending the session returns to Full VR.
+
+**Y** writes the original pinch-zoom accumulator in the touch HUD class, which the level update already applies to the camera. Each press moves to the next fixed stop - widest framing, midpoint, then closest - and wraps, so the first press zooms fully out. The pinch pads themselves are never touched, so their reset does not fight the chosen stop.
+
+The package declares `com.oculus.supportedDevices="quest3|quest3s"`, so it is not offered on Quest 2 even though the passthrough code path is not device specific.
 
 The soundtrack follows the game's active song. The Quest host downmixes the imported 16-bit PCM WAV to an OpenAL mono stream and places it in front of the starting view. Turn your head to check its direction. Use the on-device XAP import for this check so the audio is prepared as PCM WAV.
 
@@ -28,7 +34,7 @@ adb shell am start -a android.intent.action.MAIN -c com.oculus.intent.category.V
 
 OpenXR diagnostics use the `IlomiloQuest` logcat tag. It records the negotiated eye dimensions and the actual game scene render target size.
 
-Use either controller's trigger to select the title and menu items or dismiss a tutorial prompt. In a level, check both thumbsticks, box handling, and character switching with the touch HUD hidden. Open the pause menu with the left **Menu** button and use the pointer to select **Resume**. Hold the **Meta** button on the right controller to bring an open panel in front of your current view, then turn your head to check that it stays in place. The startup splash has a white surround.
+Use either controller's trigger to select the title and menu items or dismiss a tutorial prompt. In a level, check both thumbsticks, box handling, and character switching with the touch HUD hidden. Press **X** to compare Full VR and Mixed Reality and **Y** to step through the zoom stops. Open the pause menu with the left **Menu** button and use the pointer to select **Resume**. Hold the **Meta** button on the right controller to bring an open panel in front of your current view, then turn your head to check that it stays in place. The startup splash has a white surround.
 
 ## Build 1 validation
 
@@ -77,3 +83,11 @@ SHA-256 `00ceb234a97acd271d0cd4b926f6d8d8930dc155801b1844ba5873dafa025184`.
 Version 0.7.0 passed Android v2/v3 signing, signer continuity, 16 KiB ZIP alignment, ARM64 archive checks, and the single immersive launcher check. The host holds the original scenery camera on the title, menu and loading screens while gameplay and pause keep the live camera. The prepared engine and its overlay hooks are unchanged. Stationary scenery, head tracking and controller pointing still need physical-headset verification.
 
 SHA-256 `92f707e7e17786eb7488feb11de7f25e1b658ea44ef7c173888b3bb626140895`.
+
+## Build 9 validation
+
+Version 0.8.0 passed Android v2/v3 signing with the repository debug keystore, 16 KiB ZIP alignment, and ARM64 archive checks. The native renderer compiles with `-Wall -Wextra -Werror` and the packaged `libIlomiloQuest.so` exports `quest_set_passthrough`. The manifest keeps the single immersive launcher, the VR and OpenXR categories, the `quest3|quest3s` device list, and adds the optional `com.oculus.feature.PASSTHROUGH` feature. The prepared-engine rewrite requires exactly three `GraphicsDevice.Clear` calls in the original draw, which matches the fingerprinted IL recorded in `generated/inspection`.
+
+Mode switching, passthrough composition, and the zoom stops still need physical-headset verification.
+
+SHA-256 `9be6637d5ebd9f0819a83a795a04e3703a3c29cc2096d595961235eb2ac45486`.

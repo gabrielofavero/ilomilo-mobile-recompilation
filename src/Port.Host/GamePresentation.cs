@@ -143,7 +143,14 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         }
         presenter ??= new SpriteBatch(device);
         device.SetRenderTarget(target);
-        device.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Transparent, 1f, 0);
+#if ILOMILO_QUEST
+        // Mixed reality needs the untouched scene alpha so passthrough can show behind the level.
+        var clear = ClearOptions.DepthBuffer | ClearOptions.Stencil |
+            (TransparentBackground ? ClearOptions.Target : 0);
+#else
+        const ClearOptions clear = ClearOptions.DepthBuffer | ClearOptions.Stencil;
+#endif
+        device.Clear(clear, Color.Transparent, 1f, 0);
     }
 
 #if IOS
@@ -170,6 +177,10 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     public Func<GamePadState>? ReadImmersiveGamePad { get; set; }
     public bool IsGameplay => screen?.Invoke() == 11;
     public bool IsSplash => drawingSplash;
+
+    // Mixed reality clears the scene to transparent and hides the world backdrop.
+    public bool TransparentBackground { get; set; }
+    public Color SceneClearColor(Color color) => TransparentBackground ? Color.Transparent : color;
 
     public void BeginUiLayer(bool fixedMenu)
     {

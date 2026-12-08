@@ -112,6 +112,7 @@ internal sealed class OriginalGameSession : IDisposable
 #if ILOMILO_QUEST
             BeginUiLayer = presentation!.BeginUiLayer,
             EndUiLayer = presentation!.EndUiLayer,
+            SceneClearColor = presentation!.SceneClearColor,
             ReadGamePad = player => player == PlayerIndex.One && presentation!.ReadImmersiveGamePad is { } read
                 ? read() : GamePad.GetState(player),
 #endif

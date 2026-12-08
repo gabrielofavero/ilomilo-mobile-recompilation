@@ -31,6 +31,12 @@ internal static class QuestOverlayAssembly
                 (i > 0 && begin.Offset <= ends[i - 1].Offset)).Any())
             throw new InvalidDataException("Quest overlay scopes do not match the original sprite batches.");
         var processor = draw.Body.GetILProcessor();
+        // Mixed reality clears the world colour to transparent so passthrough shows behind the level.
+        foreach (var clear in Calls(draw, "Microsoft.Xna.Framework.Graphics.GraphicsDevice", "Clear", 4, expected: 3))
+        {
+            clear.OpCode = OpCodes.Call;
+            clear.Operand = Hook(nameof(FrameworkCompatibility.ClearOriginalScene));
+        }
         for (var i = 0; i < begins.Length; i++)
         {
             BeforeCall(draw, processor, begins[i], beginScreen);

@@ -73,6 +73,7 @@ public sealed class BridgeSession : IDisposable
     public Func<Viewport, Matrix?>? SpriteTransform { get; init; }
     public Func<Vector2>? SplashPadding { get; init; }
     public Func<Viewport, Viewport>? OffsetUiViewport { get; init; }
+    public Func<Color, Color>? SceneClearColor { get; init; }
     public Func<TouchCollection, TouchCollection>? MapTouches { get; init; }
     public Func<PlayerIndex, GamePadState>? ReadGamePad { get; init; }
     public Func<bool>? IsOriginalTitleScreen { get; init; }

@@ -35,12 +35,15 @@ typedef struct {
     int32_t scene_width, scene_height;
     uint32_t recentered;
     QuestControls controls;
+    uint32_t passthrough;
 } SceneFrame;
 
 typedef struct {
     XrPosef menu;
     uint32_t menu_texture, white_background;
     float width, height, crop[4];
+    // 0 keeps the world opaque, 1 blends the scene alpha, 2 keeps only the floating UI.
+    uint32_t background;
 } QuestUi;
 
 typedef struct {
@@ -48,6 +51,7 @@ typedef struct {
     EGLContext game_context, context;
     EGLSurface surface;
     XrInstance instance;
+    XrSystemId system;
     XrSession session;
     XrSpace local, head_space;
     QuestInput input;
@@ -58,8 +62,22 @@ typedef struct {
     SceneFrame frame;
     int32_t scene_width, scene_height, max_width, max_height;
     bool running, focused, frame_open, touch_plus, recenter_pending;
+    XrPassthroughFB passthrough;
+    XrPassthroughLayerFB passthrough_layer;
+    PFN_xrCreatePassthroughFB passthrough_create;
+    PFN_xrDestroyPassthroughFB passthrough_destroy;
+    PFN_xrPassthroughStartFB passthrough_start;
+    PFN_xrPassthroughPauseFB passthrough_stop;
+    PFN_xrCreatePassthroughLayerFB passthrough_layer_create;
+    PFN_xrDestroyPassthroughLayerFB passthrough_layer_destroy;
+    PFN_xrPassthroughLayerPauseFB passthrough_layer_pause;
+    PFN_xrPassthroughLayerResumeFB passthrough_layer_resume;
+    // The requested mode is applied at a frame boundary; -1 means no change is pending.
+    int32_t passthrough_request;
+    bool passthrough_supported, passthrough_active, alpha_blend_supported;
+    uint32_t frames, submits;
     GLuint framebuffer, program, vao, vertices;
-    GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay;
+    GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay, scene_alpha;
     GLint object_rotation, object_position, shift, scale, tint, ui_crop, model_color, model_style;
 } Quest;
 
@@ -139,6 +157,7 @@ static bool create_renderer(Quest *quest)
         "uniform vec4 eyeRotation, centerRotation, fov;\n"
         "uniform vec2 centerFov;\n"
         "uniform int overlay;\n"
+        "uniform int sceneAlpha;\n"
         "uniform vec4 uiCrop;\n"
         "uniform vec4 modelColor;\n"
         "uniform vec2 modelStyle;\n"
@@ -168,7 +187,12 @@ static bool create_renderer(Quest *quest)
         "    vec3 ray = vec3(mix(fov.x, fov.y, uv.x), mix(fov.w, fov.z, uv.y), -1.0);\n"
         "    ray = rotate(centerRotation, rotate(eyeRotation, ray));\n"
         "    vec2 tc = vec2(0.5) + ray.xy * vec2(0.5, -0.5) / (-ray.z * centerFov);\n"
-        "    rgb = texture(image, clamp(tc, 0.0, 1.0)).rgb;\n"
+        "    vec4 pixel = texture(image, clamp(tc, 0.0, 1.0));\n"
+        "    if (sceneAlpha == 1) {\n"
+        "      color = vec4(linearize(pixel.rgb) * pixel.a, pixel.a);\n"
+        "      return;\n"
+        "    }\n"
+        "    rgb = pixel.rgb;\n"
         "  }\n"
         "  color = vec4(linearize(rgb), 1.0);\n"
         "}\n";
@@ -196,6 +220,7 @@ static bool create_renderer(Quest *quest)
     quest->center_rotation = glGetUniformLocation(quest->program, "centerRotation");
     quest->center_fov = glGetUniformLocation(quest->program, "centerFov");
     quest->overlay = glGetUniformLocation(quest->program, "overlay");
+    quest->scene_alpha = glGetUniformLocation(quest->program, "sceneAlpha");
     quest->object_rotation = glGetUniformLocation(quest->program, "objectRotation");
     quest->object_position = glGetUniformLocation(quest->program, "objectPosition");
     quest->shift = glGetUniformLocation(quest->program, "shift");
@@ -281,8 +306,9 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
     };
     if (!XR_CHECK(((PFN_xrInitializeLoaderKHR)loader)((const XrLoaderInitInfoBaseHeaderKHR *)&init)))
         return false;
-    const char *extensions[4] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
+    const char *extensions[5] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     uint32_t count = 0, enabled = 2, render_model_version = 0;
+    bool passthrough_extension = false;
     if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, 0, &count, NULL)) && count) {
         XrExtensionProperties *available = calloc(count, sizeof *available);
         if (available) {
@@ -294,6 +320,8 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
                         quest->touch_plus = true;
                     if (!strcmp(available[i].extensionName, XR_FB_RENDER_MODEL_EXTENSION_NAME))
                         render_model_version = available[i].extensionVersion;
+                    if (!strcmp(available[i].extensionName, XR_FB_PASSTHROUGH_EXTENSION_NAME))
+                        passthrough_extension = true;
                 }
             free(available);
         }
@@ -302,22 +330,121 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
         extensions[enabled++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
     if (render_model_version)
         extensions[enabled++] = XR_FB_RENDER_MODEL_EXTENSION_NAME;
+    if (passthrough_extension)
+        extensions[enabled++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
     XrInstanceCreateInfoAndroidKHR android = {
         .type = XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, .applicationVM = vm, .applicationActivity = activity
     };
     XrInstanceCreateInfo info = {
         .type = XR_TYPE_INSTANCE_CREATE_INFO, .next = &android, .enabledExtensionCount = enabled,
         .enabledExtensionNames = extensions, .applicationInfo = {
-            .applicationName = "ilomilo Quest", .applicationVersion = 7, .apiVersion = XR_API_VERSION_1_0
+            .applicationName = "ilomilo Quest", .applicationVersion = 8, .apiVersion = XR_API_VERSION_1_0
         }
     };
     XrSystemGetInfo system_info = {.type = XR_TYPE_SYSTEM_GET_INFO, .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
     if (!XR_CHECK(xrCreateInstance(&info, &quest->instance)) || !XR_CHECK(xrGetSystem(quest->instance, &system_info, system)))
         return false;
+    quest->system = *system;
+    uint32_t blend_count = 0;
+    if (XR_CHECK(xrEnumerateEnvironmentBlendModes(quest->instance, quest->system,
+            XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &blend_count, NULL)) && blend_count) {
+        XrEnvironmentBlendMode *modes = calloc(blend_count, sizeof *modes);
+        if (modes && XR_CHECK(xrEnumerateEnvironmentBlendModes(quest->instance, quest->system,
+                XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, blend_count, &blend_count, modes)))
+            for (uint32_t i = 0; i < blend_count; i++)
+                quest->alpha_blend_supported |= modes[i] == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
+        free(modes);
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Runtime blend modes: %u, alpha blend %s",
+        blend_count, quest->alpha_blend_supported ? "supported" : "unavailable");
     quest_models_init(&quest->models, quest->instance, render_model_version);
     __android_log_print(ANDROID_LOG_INFO, TAG, "Runtime controller model support: %s",
         quest->models.load ? "XR_FB_render_model" : "unavailable");
     return true;
+}
+
+static bool load_proc(XrInstance instance, const char *name, PFN_xrVoidFunction *function)
+{
+    if (XR_SUCCEEDED(xrGetInstanceProcAddr(instance, name, function)) && *function)
+        return true;
+    __android_log_print(ANDROID_LOG_WARN, TAG, "OpenXR extension entry point %s is unavailable", name);
+    return false;
+}
+
+static void create_passthrough(Quest *quest)
+{
+    XrSystemPassthroughPropertiesFB properties = {.type = XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES_FB};
+    XrSystemPassthroughProperties2FB capabilities = {.type = XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES2_FB};
+    properties.next = &capabilities;
+    XrSystemProperties system = {.type = XR_TYPE_SYSTEM_PROPERTIES, .next = &properties};
+    if (!XR_CHECK(xrGetSystemProperties(quest->instance, quest->system, &system))) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality needs xrGetSystemProperties");
+        return;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "System passthrough: supported %d, capabilities %#llx",
+        properties.supportsPassthrough, (unsigned long long)capabilities.capabilities);
+    if (!properties.supportsPassthrough || !(capabilities.capabilities & XR_PASSTHROUGH_CAPABILITY_BIT_FB)) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality is unavailable on this runtime");
+        return;
+    }
+    if (!quest->alpha_blend_supported) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality needs the alpha blend environment blend mode");
+        return;
+    }
+    if (!load_proc(quest->instance, "xrCreatePassthroughFB", (PFN_xrVoidFunction *)&quest->passthrough_create) ||
+        !load_proc(quest->instance, "xrDestroyPassthroughFB", (PFN_xrVoidFunction *)&quest->passthrough_destroy) ||
+        !load_proc(quest->instance, "xrPassthroughStartFB", (PFN_xrVoidFunction *)&quest->passthrough_start) ||
+        !load_proc(quest->instance, "xrPassthroughPauseFB", (PFN_xrVoidFunction *)&quest->passthrough_stop) ||
+        !load_proc(quest->instance, "xrCreatePassthroughLayerFB", (PFN_xrVoidFunction *)&quest->passthrough_layer_create) ||
+        !load_proc(quest->instance, "xrDestroyPassthroughLayerFB", (PFN_xrVoidFunction *)&quest->passthrough_layer_destroy) ||
+        !load_proc(quest->instance, "xrPassthroughLayerResumeFB", (PFN_xrVoidFunction *)&quest->passthrough_layer_resume) ||
+        !load_proc(quest->instance, "xrPassthroughLayerPauseFB", (PFN_xrVoidFunction *)&quest->passthrough_layer_pause))
+        return;
+    XrPassthroughCreateInfoFB info = {.type = XR_TYPE_PASSTHROUGH_CREATE_INFO_FB};
+    if (!XR_CHECK(quest->passthrough_create(quest->session, &info, &quest->passthrough))) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality could not create the passthrough feature");
+        return;
+    }
+    if (!XR_CHECK(quest->passthrough_start(quest->passthrough))) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality could not start the passthrough feature");
+        return;
+    }
+    XrPassthroughLayerCreateInfoFB layer = {.type = XR_TYPE_PASSTHROUGH_LAYER_CREATE_INFO_FB,
+        .passthrough = quest->passthrough, .purpose = XR_PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB};
+    if (!XR_CHECK(quest->passthrough_layer_create(quest->session, &layer, &quest->passthrough_layer))) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality could not create the passthrough layer");
+        return;
+    }
+    quest->passthrough_supported = true;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Mixed reality passthrough is available");
+}
+
+// The runtime keeps a layer resumed or paused until the next state change, so the requested
+// mode is applied between frames instead of in the middle of the game's draw.
+static bool apply_passthrough(Quest *quest)
+{
+    if (quest->passthrough_request < 0)
+        return true;
+    const bool enabled = quest->passthrough_request != 0;
+    quest->passthrough_request = -1;
+    if (enabled == quest->passthrough_active)
+        return true;
+    const XrResult result = enabled ? quest->passthrough_layer_resume(quest->passthrough_layer)
+        : quest->passthrough_layer_pause(quest->passthrough_layer);
+    if (!xr_ok(result, enabled ? "xrPassthroughLayerResumeFB" : "xrPassthroughLayerPauseFB"))
+        return false;
+    quest->passthrough_active = enabled;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Passthrough layer %s", enabled ? "resumed" : "paused");
+    return true;
+}
+
+__attribute__((visibility("default"))) int quest_set_passthrough(Quest *quest, int enabled)
+{
+    if (!quest || !quest->passthrough_supported || !quest->passthrough_layer)
+        return 0;
+    quest->passthrough_request = enabled ? 1 : 0;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Passthrough %s requested", enabled ? "resume" : "pause");
+    return 1;
 }
 
 static bool create_session(Quest *quest, XrSystemId system)
@@ -353,8 +480,11 @@ static bool create_session(Quest *quest, XrSystemId system)
         !XR_CHECK(xrCreateReferenceSpace(quest->session, &local, &quest->local)))
         return false;
     local.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
-    return XR_CHECK(xrCreateReferenceSpace(quest->session, &local, &quest->head_space)) &&
-        quest_input_create(&quest->input, quest->instance, quest->session, quest->touch_plus);
+    if (!XR_CHECK(xrCreateReferenceSpace(quest->session, &local, &quest->head_space)) ||
+        !quest_input_create(&quest->input, quest->instance, quest->session, quest->touch_plus))
+        return false;
+    create_passthrough(quest);
+    return true;
 }
 
 static int32_t limited_extent(float pixels, int32_t limit)
@@ -447,6 +577,12 @@ __attribute__((visibility("default"))) void quest_destroy(Quest *quest)
         free(quest->eyes[i].images);
     }
     quest_input_destroy(&quest->input);
+    if (quest->passthrough_layer && quest->passthrough_layer_destroy)
+        quest->passthrough_layer_destroy(quest->passthrough_layer);
+    if (quest->passthrough && quest->passthrough_stop)
+        quest->passthrough_stop(quest->passthrough);
+    if (quest->passthrough && quest->passthrough_destroy)
+        quest->passthrough_destroy(quest->passthrough);
     if (quest->head_space)
         xrDestroySpace(quest->head_space);
     if (quest->local)
@@ -474,6 +610,7 @@ __attribute__((visibility("default"))) Quest *quest_create(JNIEnv *env, jobject 
     Quest *quest = calloc(1, sizeof *quest);
     if (!quest)
         return NULL;
+    quest->passthrough_request = -1;
     XrSystemId system;
     bool ok = create_instance(quest, env, activity, &system) &&
         create_context(quest, game) && create_session(quest, system) &&
@@ -525,6 +662,11 @@ static bool poll_events(Quest *quest)
         }
         case XR_SESSION_STATE_STOPPING:
             quest->running = false;
+            // A resumed layer must not outlive the running session.
+            if (quest->passthrough_layer && quest->passthrough_active) {
+                if (XR_CHECK(quest->passthrough_layer_pause(quest->passthrough_layer)))
+                    quest->passthrough_active = false;
+            }
             if (!XR_CHECK(xrEndSession(quest->session)))
                 return false;
             break;
@@ -539,9 +681,20 @@ static bool poll_events(Quest *quest)
 
 static bool end_frame(Quest *quest, const XrCompositionLayerProjection *layer)
 {
-    const XrCompositionLayerBaseHeader *layers[] = {(const XrCompositionLayerBaseHeader *)layer};
+    const XrCompositionLayerBaseHeader *layers[2];
+    XrCompositionLayerPassthroughFB underlay;
+    uint32_t count = 0;
+    if (quest->passthrough_active) {
+        // The runtime rejects a passthrough layer that carries a reference space.
+        underlay = (XrCompositionLayerPassthroughFB){.type = XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB,
+            .layerHandle = quest->passthrough_layer};
+        layers[count++] = (const XrCompositionLayerBaseHeader *)&underlay;
+    }
+    if (layer)
+        layers[count++] = (const XrCompositionLayerBaseHeader *)layer;
     XrFrameEndInfo end = {.type = XR_TYPE_FRAME_END_INFO, .displayTime = quest->frame_time,
-        .environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE, .layerCount = layer ? 1 : 0, .layers = layers};
+        .environmentBlendMode = quest->passthrough_active ? XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND
+            : XR_ENVIRONMENT_BLEND_MODE_OPAQUE, .layerCount = count, .layers = count ? layers : NULL};
     quest->frame_open = false;
     return XR_CHECK(xrEndFrame(quest->session, &end));
 }
@@ -556,6 +709,8 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
         return -1;
     if (!quest->running)
         return 0;
+    if (!apply_passthrough(quest))
+        return -1;
     XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState frame = {.type = XR_TYPE_FRAME_STATE};
     XrFrameBeginInfo begin = {.type = XR_TYPE_FRAME_BEGIN_INFO};
@@ -591,7 +746,8 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
     if ((head.locationFlags & pose_valid) != pose_valid)
         return end_frame(quest, NULL) ? 0 : -1;
     SceneFrame *scene = &quest->frame;
-    *scene = (SceneFrame){.head = head.pose, .focused = quest->focused};
+    *scene = (SceneFrame){.head = head.pose, .focused = quest->focused,
+        .passthrough = (quest->passthrough_supported ? 1u : 0u) | (quest->passthrough_active ? 2u : 0u)};
     float density_x = 0, density_y = 0;
     for (int i = 0; i < EYE_COUNT; i++) {
         const XrFovf fov = quest->views[i].fov;
@@ -624,6 +780,11 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
     if (quest->focused)
         quest_input_locate(&quest->input, quest->session, quest->local, quest->frame_time, scene->hands, &scene->controls);
     *output = *scene;
+    quest->frames++;
+    if (quest->frames % 300 == 0)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Frame %u, %u submitted, %s, focused %d",
+            quest->frames, quest->submits, quest->passthrough_active ? "mixed reality" : "full VR",
+            quest->focused);
     return 1;
 }
 
@@ -700,6 +861,8 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye->images[index].image, 0);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, eye->depth);
     bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (!complete)
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Eye %d framebuffer is incomplete", eye_number);
     if (complete) {
         glViewport(0, 0, eye->width, eye->height);
         glClearDepthf(1.0f);
@@ -716,13 +879,29 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
         glUniform2f(quest->center_fov, quest->frame.tan_x, quest->frame.tan_y);
         glBindVertexArray(quest->vao);
         glDisable(GL_DEPTH_TEST);
+        const uint32_t background = ui->background;
         if (ui->white_background) {
             glClearColor(1, 1, 1, 1);
             glClear(GL_COLOR_BUFFER_BIT);
         } else {
-            glBindTexture(GL_TEXTURE_2D, texture);
-            glUniform1i(quest->overlay, 0);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
+            if (background) {
+                glClearColor(0, 0, 0, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
+            // Menu screens keep only their floating UI, so the world quad is skipped entirely.
+            if (background < 2) {
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glUniform1i(quest->overlay, 0);
+                glUniform1i(quest->scene_alpha, background == 1 ? 1 : 0);
+                if (background) {
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                }
+                glDrawArrays(GL_TRIANGLES, 0, 6);
+                glUniform1i(quest->scene_alpha, 0);
+                if (background)
+                    glDisable(GL_BLEND);
+            }
         }
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -774,6 +953,7 @@ __attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint tex
             }};
     }
     XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
+        .layerFlags = quest->passthrough_active ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0,
         .space = quest->local, .viewCount = EYE_COUNT, .views = projections};
     bool ended = end_frame(quest, complete ? &layer : NULL);
     // Prevent the game from overwriting the shared scene texture while the XR context reads it.
@@ -784,5 +964,11 @@ __attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint tex
         glWaitSync(scene_read, 0, GL_TIMEOUT_IGNORED);
         glDeleteSync(scene_read);
     }
-    return ended && complete && scene_read ? 1 : -1;
+    if (ended && complete) {
+        quest->submits++;
+        return 1;
+    }
+    __android_log_print(ANDROID_LOG_ERROR, TAG, "Submit failed: ended %d, eyes %d, fence %d",
+        ended, complete, scene_read != NULL);
+    return -1;
 }

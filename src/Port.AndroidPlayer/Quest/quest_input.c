@@ -32,6 +32,8 @@ static bool suggest_touch(const QuestInput *input, XrInstance instance, const ch
         {input->thumbstick, "/user/hand/left/input/thumbstick"},
         {input->thumbstick, "/user/hand/right/input/thumbstick"},
         {input->pause, "/user/hand/left/input/menu/click"},
+        {input->toggle_mode, "/user/hand/left/input/x/click"},
+        {input->cycle_zoom, "/user/hand/left/input/y/click"},
         {input->pick_up, "/user/hand/right/input/a/click"},
         {input->switch_character, "/user/hand/right/input/b/click"},
     };
@@ -63,6 +65,10 @@ bool quest_input_create(QuestInput *input, XrInstance instance, XrSession sessio
         !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "pick_up", "Pick up box", &input->pick_up) ||
         !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "switch_character", "Switch character",
             &input->switch_character) ||
+        !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "toggle_mode", "Full VR or mixed reality",
+            &input->toggle_mode) ||
+        !create_action(input, XR_ACTION_TYPE_BOOLEAN_INPUT, "cycle_zoom", "Cycle camera zoom",
+            &input->cycle_zoom) ||
         !suggest_touch(input, instance, "/interaction_profiles/oculus/touch_controller"))
         return false;
     if (touch_plus)
@@ -137,4 +143,6 @@ void quest_input_locate(const QuestInput *input, XrSession session, XrSpace loca
     controls->pause = button_down(session, input->pause, input->hands[0]);
     controls->pick_up = button_down(session, input->pick_up, input->hands[1]);
     controls->switch_character = button_down(session, input->switch_character, input->hands[1]);
+    controls->toggle_mode = button_down(session, input->toggle_mode, input->hands[0]);
+    controls->cycle_zoom = button_down(session, input->cycle_zoom, input->hands[0]);
 }

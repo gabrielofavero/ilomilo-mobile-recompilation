@@ -18,6 +18,7 @@ internal sealed class QuestPresentation : IDisposable
     private readonly OriginalGameSession session;
     private readonly QuestAudio audio;
     private readonly QuestCamera camera;
+    private readonly QuestZoom zoom;
     private readonly QuestPointer pointer = new();
     private readonly QuestCameraSwipe cameraSwipe = new();
     private nint native;
@@ -29,14 +30,31 @@ internal sealed class QuestPresentation : IDisposable
     private GamePadState gamePad;
     private Vector2 cameraStick;
     private bool controlsArmed, pauseHeld;
+    private bool modeHeld, zoomHeld, passthrough, passthroughReported;
+    private uint backgroundMode;
     private bool ready, failed, submitted;
+    private int failures;
+
+    // TEMPORARY DIAGNOSTIC: cycles the display mode so the switch can be checked without a controller.
+    private readonly bool autoMode;
+    private int autoFrames;
+    private readonly string? dumpDirectory;
+    private int dumps, dumpFrames;
 
     public QuestPresentation(MainActivity activity, OriginalGameSession session)
     {
         this.activity = activity;
         this.session = session;
+        autoMode = activity.GetExternalFilesDir(null) is { } external &&
+            File.Exists(Path.Combine(external.AbsolutePath, "QuestAutoMode"));
+        if (activity.GetExternalFilesDir(null) is { } dump && File.Exists(Path.Combine(dump.AbsolutePath, "QuestDump")))
+        {
+            dumpDirectory = Path.Combine(dump.AbsolutePath, "dumps");
+            Directory.CreateDirectory(dumpDirectory);
+        }
         audio = new(session.Record);
         camera = new(session.Game, () => session.Screen);
+        zoom = new(session.Game);
         var presentation = session.ImmersivePresentation;
         presentation.BeginImmersiveDraw = Begin;
         presentation.EndImmersiveDraw = Present;
@@ -85,8 +103,13 @@ internal sealed class QuestPresentation : IDisposable
                 Android.Util.Log.Info("IlomiloQuest", message);
             }
             var presentation = session.ImmersivePresentation;
+            SyncMode();
             if (!presentation.IsSplash)
                 camera.Apply(frame.Head.Orientation, frame.Head.Position, frame.TanX, frame.TanY);
+            SampleModeControls(frame.Focused != 0);
+            // TEMPORARY DIAGNOSTIC: alternate the display mode every five seconds.
+            if (autoMode && (frame.Passthrough & 1) != 0 && ++autoFrames % 300 == 0)
+                ToggleMode();
             var recentered = frame.Recentered != 0;
             if (!menuAnchored || recentered || wasSplash != presentation.IsSplash)
             {
@@ -166,6 +189,91 @@ internal sealed class QuestPresentation : IDisposable
         cameraStick = Vector2.Zero;
     }
 
+    private void SampleModeControls(bool focused)
+    {
+        if (!focused)
+        {
+            modeHeld = zoomHeld = false;
+            return;
+        }
+        var modeDown = frame.Controls.ToggleMode != 0;
+        if (modeDown && !modeHeld)
+            ToggleMode();
+        modeHeld = modeDown;
+        var zoomDown = frame.Controls.CycleZoom != 0;
+        if (zoomDown && !zoomHeld)
+            CycleZoom();
+        zoomHeld = zoomDown;
+    }
+
+    private void ToggleMode()
+    {
+        // TEMPORARY DIAGNOSTIC: record every key press so menu behaviour can be verified.
+        session.Record($"Display mode key on screen {session.Screen}, support {frame.Passthrough & 1}.");
+        if ((frame.Passthrough & 1) == 0)
+        {
+            if (!passthroughReported)
+            {
+                passthroughReported = true;
+                session.Record("Mixed reality is unavailable on this headset, so Full VR stays active.");
+            }
+            return;
+        }
+        // The native layer applies the change between frames, so SyncMode reports the result.
+        if (SetPassthrough(native, passthrough ? 0 : 1) == 0)
+            session.Record("Mixed reality cannot change mode, so the display stays as it is.");
+    }
+
+    private void SyncMode()
+    {
+        var active = (frame.Passthrough & 2) != 0;
+        if (active != passthrough)
+        {
+            passthrough = active;
+            var message = active
+                ? "Display mode is now mixed reality through passthrough."
+                : "Display mode is now Full VR.";
+            session.Record(message);
+            Android.Util.Log.Info("IlomiloQuest", message);
+        }
+        var mode = BackgroundMode();
+        if (mode == backgroundMode)
+            return;
+        backgroundMode = mode;
+        session.ImmersivePresentation.TransparentBackground = mode != 0;
+        camera.SetBackdropHidden(mode != 0);
+        var note = mode switch
+        {
+            1 => "Mixed reality draws the scene over passthrough.",
+            2 => "Mixed reality keeps only the floating interface here.",
+            _ => "Mixed reality keeps this screen as it is in Full VR."
+        };
+        session.Record(note);
+        Android.Util.Log.Info("IlomiloQuest", note);
+    }
+
+    private uint BackgroundMode()
+    {
+        if (!passthrough)
+            return 0;
+        var screen = session.Screen;
+        // The startup splashes and the title draw their art in the 3D scene itself.
+        if (screen is >= 3 and <= GamePresentation.TitleScreen)
+            return 0;
+        // Menu and loading screens have no world of their own, so only their interface remains.
+        if (screen is GamePresentation.MenuLoadingScreen or GamePresentation.LevelLoadingScreen or
+            GamePresentation.FinishLoadingScreen)
+            return 2;
+        return 1;
+    }
+
+    private void CycleZoom()
+    {
+        if (!session.ImmersivePresentation.IsGameplay)
+            return;
+        session.Record($"Camera zoom option {zoom.Cycle() + 1} of {QuestZoom.Count}.");
+    }
+
     private static (Vector2? Point, float Distance) Intersect(Hand hand, QuestPanel panel)
     {
         return hand.AimValid == 0 ? (null, 0) : panel.Intersect(hand.Aim.Position,
@@ -181,14 +289,23 @@ internal sealed class QuestPresentation : IDisposable
         if (!ready)
             return;
         ready = false;
+        // TEMPORARY DIAGNOSTIC: capture the scene texture so the mixed reality alpha can be checked.
         try
         {
+            if (dumpDirectory is not null && dumps < 12 && ++dumpFrames % 300 == 0)
+            {
+                dumps++;
+                var name = $"scene-{(passthrough ? "mr" : "vr")}-{session.Screen}-mode{backgroundMode}-{dumps}.png";
+                using var stream = File.Create(Path.Combine(dumpDirectory, name));
+                scene.Scene.SaveAsPng(stream, scene.Scene.Width, scene.Scene.Height);
+                session.Record($"Dumped {name}.");
+            }
             var hasMenu = scene.Menu is not null;
             if (menuAnchored != hasMenu)
                 CancelPointer();
             menuAnchored = hasMenu;
             var ui = new UiFrame(menuPanel, TextureName(scene.Menu),
-                scene.Splash ? 1u : 0u, QuestPanel.Width, QuestPanel.Height, scene.UiRegion);
+                scene.Splash ? 1u : 0u, QuestPanel.Width, QuestPanel.Height, scene.UiRegion, backgroundMode);
             var result = Submit(native, TextureName(scene.Scene), in ui, rayLengths.X, rayLengths.Y);
             if (result == -2)
             {
@@ -197,10 +314,14 @@ internal sealed class QuestPresentation : IDisposable
             }
             if (result < 0)
                 throw new InvalidOperationException("OpenXR could not submit the scene. See IlomiloQuest in logcat.");
-            if (result == 1 && !submitted)
+            if (result == 1)
             {
-                submitted = true;
-                session.Record("OpenXR submitted the head-tracked game scene and controller overlays.");
+                failures = 0;
+                if (!submitted)
+                {
+                    submitted = true;
+                    session.Record("OpenXR submitted the head-tracked game scene and controller overlays.");
+                }
             }
             audio.Update(frame.Focused != 0, frame.Head.Orientation, frame.Head.Position);
         }
@@ -213,7 +334,9 @@ internal sealed class QuestPresentation : IDisposable
     private void ReportFailure(Exception error)
     {
         Suspend();
-        failed = true;
+        // A transient XR failure must not leave the headset without frames, so the next draw
+        // starts a fresh session. Persistent failures stop retrying.
+        failed = ++failures >= 3;
         session.Record(error.ToString());
         Android.Util.Log.Error("IlomiloQuest", error.ToString());
     }
@@ -228,6 +351,7 @@ internal sealed class QuestPresentation : IDisposable
     public void Suspend()
     {
         camera.Restore();
+        ResetMode();
         audio.Stop();
         CancelPointer();
         CancelControls();
@@ -239,6 +363,15 @@ internal sealed class QuestPresentation : IDisposable
             native = 0;
         }
         failed = false;
+    }
+
+    private void ResetMode()
+    {
+        passthrough = false;
+        modeHeld = zoomHeld = false;
+        backgroundMode = 0;
+        session.ImmersivePresentation.TransparentBackground = false;
+        camera.SetBackdropHidden(false);
     }
 
     public void Dispose()
@@ -277,18 +410,19 @@ internal sealed class QuestPresentation : IDisposable
         public int SceneWidth, SceneHeight;
         public uint Recentered;
         public Controls Controls;
+        public uint Passthrough;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Controls
     {
         public Vector2 Move, Camera;
-        public uint Pause, PickUp, SwitchCharacter;
+        public uint Pause, PickUp, SwitchCharacter, ToggleMode, CycleZoom;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct UiFrame(QuestPanel Menu, uint MenuTexture,
-        uint WhiteBackground, float Width, float Height, Vector4 Crop);
+        uint WhiteBackground, float Width, float Height, Vector4 Crop, uint Background);
 
     [DllImport("IlomiloQuest", EntryPoint = "quest_create")]
     private static extern nint Create(nint env, nint activity);
@@ -301,4 +435,7 @@ internal sealed class QuestPresentation : IDisposable
 
     [DllImport("IlomiloQuest", EntryPoint = "quest_destroy")]
     private static extern void Destroy(nint quest);
+
+    [DllImport("IlomiloQuest", EntryPoint = "quest_set_passthrough")]
+    private static extern int SetPassthrough(nint quest, int enabled);
 }

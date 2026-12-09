@@ -96,4 +96,4 @@ The package ID is now `org.ilomilo.mobile.quest` and the launcher label is **ilo
 
 Physical-headset checks on the Quest 3 covered the **X** display-mode switch, the **Y** zoom stops, and repeated Full VR to Mixed Reality cycles on the title, menu, loading and level screens. Passthrough composites the level over the room, menu cards float over passthrough, and the title keeps its artwork. The passthrough layer must not carry a reference space: with one, `xrEndFrame` returned `XR_ERROR_VALIDATION_FAILURE` and the app stopped submitting frames.
 
-SHA-256 `6993fd6ef1d9eb254fb49700467967a5ef1f183d0c80a0a931a4d4ad4de0b5a2`.
+SHA-256 `8413ee3c7db143e7c85ce6e9d40c9a8742af436ab93893d95f4d00f3780a7987`.

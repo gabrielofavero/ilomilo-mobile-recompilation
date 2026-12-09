@@ -42,8 +42,11 @@ typedef struct {
     XrPosef menu;
     uint32_t menu_texture, white_background;
     float width, height, crop[4];
-    // 0 keeps the world opaque, 1 blends the scene alpha, 2 keeps only the floating UI.
+    // 0 keeps the world opaque, 1 blends the scene alpha, 2 keeps only the floating UI and
+    // 3 draws the scene as a floating screen.
     uint32_t background;
+    // Scene opacity, used to fade the world in after a splash screen.
+    float fade;
 } QuestUi;
 
 typedef struct {
@@ -76,7 +79,7 @@ typedef struct {
     int32_t passthrough_request;
     bool passthrough_supported, passthrough_active, alpha_blend_supported;
     GLuint framebuffer, program, vao, vertices;
-    GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay, scene_alpha;
+    GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay, scene_alpha, scene_fade;
     GLint object_rotation, object_position, shift, scale, tint, ui_crop, model_color, model_style;
 } Quest;
 
@@ -157,6 +160,7 @@ static bool create_renderer(Quest *quest)
         "uniform vec2 centerFov;\n"
         "uniform int overlay;\n"
         "uniform int sceneAlpha;\n"
+        "uniform float sceneFade;\n"
         "uniform vec4 uiCrop;\n"
         "uniform vec4 modelColor;\n"
         "uniform vec2 modelStyle;\n"
@@ -174,6 +178,11 @@ static bool create_renderer(Quest *quest)
         "    color = vec4(linearize(clamp(pixel.rgb / pixel.a, 0.0, 1.0)) * pixel.a, pixel.a);\n"
         "    return;\n"
         "  }\n"
+        "  if (overlay == 5) {\n"
+        "    color = vec4(linearize(texture(image, uv).rgb), 1.0);\n"
+        "    return;\n"
+        "  }\n"
+
         "  if (overlay == 3) {\n"
         "    vec4 pixel = modelColor * (modelStyle.x > 0.5 ? texture(image, uv) : vec4(1.0));\n"
         "    if (modelStyle.y >= 0.0 && pixel.a < modelStyle.y) discard;\n"
@@ -189,6 +198,10 @@ static bool create_renderer(Quest *quest)
         "    vec4 pixel = texture(image, clamp(tc, 0.0, 1.0));\n"
         "    if (sceneAlpha == 1) {\n"
         "      color = vec4(linearize(pixel.rgb) * pixel.a, pixel.a);\n"
+        "      return;\n"
+        "    }\n"
+        "    if (sceneFade < 1.0) {\n"
+        "      color = vec4(linearize(pixel.rgb) * sceneFade, sceneFade);\n"
         "      return;\n"
         "    }\n"
         "    rgb = pixel.rgb;\n"
@@ -220,6 +233,7 @@ static bool create_renderer(Quest *quest)
     quest->center_fov = glGetUniformLocation(quest->program, "centerFov");
     quest->overlay = glGetUniformLocation(quest->program, "overlay");
     quest->scene_alpha = glGetUniformLocation(quest->program, "sceneAlpha");
+    quest->scene_fade = glGetUniformLocation(quest->program, "sceneFade");
     quest->object_rotation = glGetUniformLocation(quest->program, "objectRotation");
     quest->object_position = glGetUniformLocation(quest->program, "objectPosition");
     quest->shift = glGetUniformLocation(quest->program, "shift");
@@ -873,10 +887,24 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
         glUniform2f(quest->center_fov, quest->frame.tan_x, quest->frame.tan_y);
         glBindVertexArray(quest->vao);
         glDisable(GL_DEPTH_TEST);
-        const uint32_t background = ui->background;
-        if (ui->white_background) {
+        uint32_t background = ui->background;
+        // A screen without an interface to show keeps the scene rather than empty passthrough.
+        if (background == 2 && !ui->menu_texture)
+            background = 1;
+        const float fade = ui->fade;
+        glUniform1f(quest->scene_fade, fade);
+        if (ui->white_background || (!background && fade < 1.0f)) {
+            // The splash keeps a white surround, and the frame after it fades the world in.
             glClearColor(1, 1, 1, 1);
             glClear(GL_COLOR_BUFFER_BIT);
+            if (!ui->white_background) {
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glUniform1i(quest->overlay, 0);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                glDrawArrays(GL_TRIANGLES, 0, 6);
+                glDisable(GL_BLEND);
+            }
         } else {
             if (background) {
                 glClearColor(0, 0, 0, 0);
@@ -897,6 +925,7 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
                     glDisable(GL_BLEND);
             }
         }
+        glUniform1f(quest->scene_fade, 1.0f);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUniform1i(quest->overlay, 2);

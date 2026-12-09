@@ -120,6 +120,7 @@ public class MainActivity : AndroidGameActivity
         }
         catch (Exception error)
         {
+            Android.Util.Log.Error("PortAndroidPlayer", $"Preparing the game failed: {error}");
             if (IsFinishing || IsDestroyed)
                 return;
             ReportImportError(error);
@@ -345,6 +346,7 @@ public class MainActivity : AndroidGameActivity
                 , adaptEngine: Quest.QuestOverlayAssembly.Adapt
 #endif
                 );
+            Android.Util.Log.Info("PortAndroidPlayer", "Created the game session.");
             session.Record($"Android source: {prepared.Source}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
             foreach (var diagnostic in upgrades.Diagnostics)
                 session.Record(diagnostic);
@@ -432,6 +434,8 @@ public class MainActivity : AndroidGameActivity
 
     private void ShowStatus(string message, params (string Title, Action? Run)[] actions)
     {
+        // The setup panel is the only place startup progress appears, so mirror it to logcat.
+        Android.Util.Log.Info("PortAndroidPlayer", $"Status: {message}");
         var status = new LinearLayout(this) { Orientation = Orientation.Vertical };
         status.SetGravity(GravityFlags.Center);
         var padding = (int)Math.Round(24 * (Resources?.DisplayMetrics?.Density ?? 1));

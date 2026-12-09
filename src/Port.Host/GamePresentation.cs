@@ -176,6 +176,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     public Func<TouchCollection>? ReadImmersiveTouches { get; set; }
     public Func<GamePadState>? ReadImmersiveGamePad { get; set; }
     public bool IsGameplay => screen?.Invoke() == 11;
+    public bool IsTitle => screen?.Invoke() == TitleScreen;
     public bool IsSplash => drawingSplash;
 
     // Mixed reality clears the scene to transparent and hides the world backdrop.

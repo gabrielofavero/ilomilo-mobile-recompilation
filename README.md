@@ -14,8 +14,7 @@ Since this project is licensed under GPL-2.0, you are free to fork this reposito
 
 ### General
 
-- **Smoother menus:** Transitions, loading screens, and other interface animations were sometimes capped at 10 FPS. I've raised them to the phone's default refresh rate.
-- **Smoother gameplay:** You can configure the FPS limit on gameplay via settings. By default, it's 30 on mobile and unlocked on VR.
+- **Smoother menus and gameplay:** The game is now uncapped, so it can run at the highest frame rate your device supports. The FPS limit is unlocked by default, and you can change it in Help & Options / Settings.
 - **Higher in-game resolution:** This improves the presentation, though the original low-resolution textures still limit visual detail.
 - **HD textures and enhanced audio:** Saved the best for last! You can import assets from either the Xbox 360 or PC packages. This is the recommended way to play, as the original files are very low quality.
 

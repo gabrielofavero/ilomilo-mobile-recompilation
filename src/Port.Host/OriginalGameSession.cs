@@ -65,7 +65,7 @@ internal sealed class OriginalGameSession : IDisposable
 #else
             false;
 #endif
-        FrameRate = frameRate ?? new MobileFrameRate(null, quest ? 0 : 30, null);
+        FrameRate = frameRate ?? new MobileFrameRate(null, null);
         var optionsMenu = new MobileOptions(engine, FrameRate, quest);
 #endif
         var leaderboardScores = new OriginalLeaderboardScores(engine);

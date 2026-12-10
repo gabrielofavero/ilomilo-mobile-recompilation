@@ -350,12 +350,7 @@ public class MainActivity : AndroidGameActivity
             var preferences = GetSharedPreferences("game-display", Android.Content.FileCreationMode.Private)!;
             const string frameRateKey = "fpsLimit";
             var frameRate = new MobileFrameRate(
-                preferences.Contains(frameRateKey) ? preferences.GetInt(frameRateKey, 30) : null,
-#if ILOMILO_QUEST
-                0,
-#else
-                30,
-#endif
+                preferences.GetInt(frameRateKey, MobileFrameRate.DefaultLimit),
                 limit => preferences.Edit()!.PutInt(frameRateKey, limit)!.Apply());
             session = new(prepared.Payload, log, Path.Combine(documents, "Saves"),
                 legacySavePath: Path.Combine(files, "Saves"),

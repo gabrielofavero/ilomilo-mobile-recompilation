@@ -2,10 +2,11 @@ using System.Diagnostics;
 
 namespace Port.Host;
 
-internal sealed class MobileFrameRate(int? savedLimit, int defaultLimit, Action<int>? save)
+internal sealed class MobileFrameRate(int? savedLimit, Action<int>? save)
 {
+    public const int DefaultLimit = 0;
     private static readonly int[] Limits = [30, 60, 120, 0];
-    public int Limit { get; private set; } = savedLimit is { } saved && Limits.Contains(saved) ? saved : defaultLimit;
+    public int Limit { get; private set; } = savedLimit is { } saved && Limits.Contains(saved) ? saved : DefaultLimit;
     public event Action<int>? Changed;
 
     public void Cycle()

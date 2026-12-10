@@ -395,9 +395,8 @@ public sealed class AppDelegate : UIApplicationDelegate
             accelerometer = new CMMotionManager { AccelerometerUpdateInterval = 1.0 / 50 };
             var preferences = NSUserDefaults.StandardUserDefaults;
             const string frameRateKey = "fpsLimit";
-            preferences.RegisterDefaults(NSDictionary.FromObjectAndKey(NSNumber.FromInt32(30), new NSString(frameRateKey)));
             var frameRate = new MobileFrameRate(
-                (int)preferences.IntForKey(frameRateKey), 30, limit => preferences.SetInt(limit, frameRateKey));
+                (int)preferences.IntForKey(frameRateKey), limit => preferences.SetInt(limit, frameRateKey));
             session = new(prepared.Payload, logPath, Path.Combine(documents, "Saves"), probeOutput: probe,
                 legacySavePath: Path.Combine(support, "Saves"),
                 traceTouches: File.Exists(Path.Combine(documents, "ProbeTouch")),

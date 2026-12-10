@@ -9,11 +9,8 @@ internal static class QuestOverlayAssembly
 {
     private const float TitleDistance = 9f;
 
-    // The source is the already verified, prepared engine. Keep its receipt and satellites
-    // intact so a Build 3 installation can open the same import and saves.
-    public static string Adapt(string source)
+    public static void AdaptEngine(ModuleDefinition module)
     {
-        using var module = ModuleDefinition.ReadModule(source, new ReaderParameters { InMemory = true });
         var beginScreen = Hook(nameof(FrameworkCompatibility.BeginScreenUi));
         var beginMenu = Hook(nameof(FrameworkCompatibility.BeginMenuUi));
         var end = Hook(nameof(FrameworkCompatibility.EndUi));
@@ -123,19 +120,6 @@ internal static class QuestOverlayAssembly
                 throw new InvalidDataException("The original game render target constructor has changed.");
             call.OpCode = OpCodes.Call;
             call.Operand = Hook(nameof(FrameworkCompatibility.CreatePreservedSceneTarget));
-        }
-
-        var destination = Path.Combine(Path.GetDirectoryName(source)!, ".quest-ui-IloMilo.dll");
-        var temporary = destination + ".tmp";
-        try
-        {
-            module.Write(temporary);
-            File.Move(temporary, destination, overwrite: true);
-            return destination;
-        }
-        finally
-        {
-            File.Delete(temporary);
         }
 
         MethodReference Hook(string name) => module.ImportReference(

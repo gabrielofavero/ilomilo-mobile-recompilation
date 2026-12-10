@@ -2,7 +2,7 @@
 
 Hi there!
 
-This is a static recompilation of [ilomilo mobile](https://web.archive.org/web/20101111023408/http://blog.ilomilo.com/2010/11/ilomilo-released-for-windows-phone-7/), using MonoGame and targeting Android, iOS, and Meta Quest 3/3S. Since it was only released for Windows Phone, and the OS is no longer supported / the store has closed, it was considered lost media. Not anymore :)
+This is a static recompilation of [ilomilo mobile](https://web.archive.org/web/20101111023408/http://blog.ilomilo.com/2010/11/ilomilo-released-for-windows-phone-7/), using MonoGame and targeting Android, iOS, and Meta Quest 2, 3, and 3S. Since it was only released for Windows Phone, and the OS is no longer supported / the store has closed, it was considered lost media. Not anymore :)
 
 Please note that this version of the game is scaled down in terms of content. Fewer levels, no minigames, no gallery, reduced visual effects, and a touch/phone-focused interface. If you are on Windows, check [ilomilo plus](https://apps.microsoft.com/detail/9wzdncrfhw7p?hl=en-US), as it is the best way of playing the game and it's still available to this day. If you are on Xbox One / Series, check the [backwards-compatible game](https://www.xbox.com/en-US/games/store/ilomilo/c3s8zqh9zv50).
 
@@ -28,7 +28,7 @@ Since this project is licensed under GPL-2.0, you are free to fork this reposito
 
 * **Quest controller support:** Touch overlays are hidden, and you can play the game with your controller as usual.
 * **Immersive background:** The background is now rendered in 360 degrees for an immersive experience.
-* **VR and XR support:** Press X on the controller to switch to XR. The background will be replaced by your passthrough view.
+* **Mixed Reality on Quest 3 and 3S.** Press **X** to switch between Full VR and a color passthrough background. Quest 2 runs in Full VR.
 
 ## How to run
 

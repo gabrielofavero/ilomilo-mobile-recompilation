@@ -26,6 +26,7 @@ internal sealed class QuestPresentation : IDisposable
     private readonly QuestAudio audio;
     private readonly QuestCamera camera;
     private readonly QuestZoom zoom;
+    private readonly GameplayFrameRate gameplayFps;
     private readonly ISharedPreferences preferences;
     private readonly QuestPointer pointer = new();
     private readonly QuestCameraSwipe cameraSwipe = new();
@@ -58,6 +59,12 @@ internal sealed class QuestPresentation : IDisposable
         audio = new(session.Record);
         camera = new(session.Game, () => session.Screen);
         zoom = new(session.Game);
+        gameplayFps = new("new OpenXR frames", message =>
+        {
+            session.Record(message);
+            Android.Util.Log.Info("IlomiloQuest", message);
+        });
+        session.AllowMobileDraw = BeginDisplayFrame;
         var presentation = session.ImmersivePresentation;
         presentation.BeginImmersiveDraw = Begin;
         presentation.EndImmersiveDraw = Present;
@@ -66,10 +73,11 @@ internal sealed class QuestPresentation : IDisposable
         presentation.ReadImmersiveGamePad = () => presentation.IsGameplay ? gamePad : default;
     }
 
-    private Point? Begin()
+    private bool BeginDisplayFrame()
     {
+        ready = false;
         if (failed)
-            return sceneSize;
+            return true;
         try
         {
             if (native == 0)
@@ -82,14 +90,26 @@ internal sealed class QuestPresentation : IDisposable
                 if (preferredPassthrough)
                     SetPassthrough(native, 1);
             }
-            var result = BeginFrame(native, out frame);
+            var result = BeginFrame(native, out frame, session.FrameRate.Limit);
             if (result == -2)
             {
                 Suspend();
-                return sceneSize;
+                return true;
             }
             if (result < 0)
                 throw new InvalidOperationException("OpenXR could not begin the frame. See IlomiloQuest in logcat.");
+            if (result == 2)
+            {
+                if (frame.Focused == 0)
+                {
+                    CancelPointer();
+                    CancelControls();
+                    SampleModeControls(false);
+                    audio.Update(false, Quaternion.Identity, Vector3.Zero);
+                }
+                RecordGameplayFps(submittedFrame: false);
+                return false;
+            }
             ready = result == 1;
             if (!ready)
             {
@@ -97,9 +117,21 @@ internal sealed class QuestPresentation : IDisposable
                 CancelControls();
                 SampleModeControls(false);
                 audio.Update(false, Quaternion.Identity, Vector3.Zero);
-                return sceneSize;
             }
+        }
+        catch (Exception error)
+        {
+            ReportFailure(error);
+        }
+        return true;
+    }
 
+    private Point? Begin()
+    {
+        if (!ready)
+            return sceneSize;
+        try
+        {
             var resolution = new Point(frame.SceneWidth, frame.SceneHeight);
             if (sceneSize != resolution)
             {
@@ -109,6 +141,7 @@ internal sealed class QuestPresentation : IDisposable
                 Android.Util.Log.Info("IlomiloQuest", message);
             }
             var presentation = session.ImmersivePresentation;
+            presentation.SkipWindowPresent = true;
             SyncMode();
             if (!presentation.IsSplash)
                 camera.Apply(frame.Head.Orientation, frame.Head.Position, frame.TanX, frame.TanY);
@@ -308,7 +341,10 @@ internal sealed class QuestPresentation : IDisposable
     {
         camera.Restore();
         if (!ready)
+        {
+            RecordGameplayFps(submittedFrame: false);
             return;
+        }
         ready = false;
         try
         {
@@ -342,6 +378,7 @@ internal sealed class QuestPresentation : IDisposable
             }
             if (result < 0)
                 throw new InvalidOperationException("OpenXR could not submit the scene. See IlomiloQuest in logcat.");
+            RecordGameplayFps(submittedFrame: result == 1);
             if (result == 1)
             {
                 if (scene.Splash)
@@ -364,6 +401,9 @@ internal sealed class QuestPresentation : IDisposable
         }
     }
 
+    private void RecordGameplayFps(bool submittedFrame) =>
+        gameplayFps.Record(frame.Focused != 0 && session.Screen == GameplayScreen && !menuAnchored, submittedFrame);
+
     private void ReportFailure(Exception error)
     {
         Suspend();
@@ -383,6 +423,9 @@ internal sealed class QuestPresentation : IDisposable
 
     public void Suspend()
     {
+        frame = default;
+        gameplayFps.Reset();
+        session.ImmersivePresentation.SkipWindowPresent = false;
         camera.Restore();
         ResetMode();
         ResetSplash();
@@ -418,6 +461,7 @@ internal sealed class QuestPresentation : IDisposable
     public void Dispose()
     {
         var presentation = session.ImmersivePresentation;
+        session.AllowMobileDraw = null;
         presentation.BeginImmersiveDraw = null;
         presentation.EndImmersiveDraw = null;
         presentation.ReadImmersiveTouches = null;
@@ -469,7 +513,7 @@ internal sealed class QuestPresentation : IDisposable
     private static extern nint Create(nint env, nint activity);
 
     [DllImport("IlomiloQuest", EntryPoint = "quest_begin")]
-    private static extern int BeginFrame(nint quest, out SceneFrame output);
+    private static extern int BeginFrame(nint quest, out SceneFrame output, int fpsLimit);
 
     [DllImport("IlomiloQuest", EntryPoint = "quest_submit")]
     private static extern int Submit(nint quest, uint texture, in UiFrame ui, float leftRay, float rightRay);

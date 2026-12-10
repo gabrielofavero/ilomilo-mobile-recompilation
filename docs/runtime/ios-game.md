@@ -35,7 +35,9 @@ xcrun devicectl device copy to --device "$game_device" --domain-type appDataCont
 
 The app rewrites the assemblies for its bundled runtime, extracts the content, and converts the music and cubemap. After a folder scan import, choose **Keep XAP** or **Delete XAP** to start the game.
 
-Later launches reuse the prepared files under Application Support. `Documents/game.log` records `new XAP import` on the first launch and `cached XAP` on later launches. Existing installations can still open content already staged by an older build. Saves remain in their separate Application Support directory.
+Later launches reuse the prepared files under Application Support. `Documents/game.log` records `new XAP import` on the first launch and `cached XAP` on later launches. Existing installations can still open content already staged by an older build.
+
+Saves are in **Files → On My iPhone or iPad → ilomilo → Saves**. On the first launch after updating, ilomilo copies valid saves from its old Application Support directory and preserves the originals. A valid save already in Documents takes priority. To transfer progress, close the game on both devices, then copy the `Saves` folder to the destination's corresponding location. Keep a copy of the destination folder if you want to retain its progress. Device settings such as the frame rate limit and Quest display mode are stored separately.
 
 Put the verified ilomilo Plus PC ZIP, Xbox 360 base package, or Xbox 360 Autumn Tale package in the same Files folder to add optional upgrades. On a fresh install, the first XAP import automatically applies every available supported upgrade. On an existing install, the app silently checks for missing upgrades before starting the game. If the app finds an upgrade, tap **Import** to apply it or **Not Now** to play with your installed assets. A donor left in the folder can be offered again. Imported assets survive removal of their source files. [Enhanced assets plan](../plans/finished/2026-11-27-optional-enhanced-textures.md)
 
@@ -57,7 +59,7 @@ cp 'game/ilomilo v1.2.0.0.xap' "$sim_data/Documents/Import.xap"
 xcrun simctl launch --terminate-running-process booted org.ilomilo.recompilation
 ```
 
-On DesktopGL, prepare the `desktopgl` target and pass its version directory to the same content preparation tool. Pass the resulting content `payload` directory to the runner. The runner stores saves next to the log under `Saves/`.
+On DesktopGL, prepare the `desktopgl` target and pass its version directory to the same content preparation tool. Pass the resulting content `payload` directory to the runner. The runner stores saves in the user's `Documents/ilomilo/Saves/` folder. Use the same log path as before the update so the runner can find and copy saves from the old `Saves/` directory beside the log.
 
 ```sh
 dotnet build tools/game-runner -c Release -p:RestoreLockedMode=true
@@ -66,6 +68,8 @@ dotnet run --project tools/game-runner -c Release --no-build -- \
 ```
 
 ## Presentation diagnostic
+
+**Options → FPS limit** cycles through **30**, **60**, **120** and **unlocked**. The default is **30** and the selection is saved on the device. **Audio** opens the sound effects and music volume sliders. The game requests the selected rate through iOS display timing, with higher rates available on ProMotion displays. `Documents/game.log` reports the average rendered FPS every five seconds of play. [Apple ProMotion refresh rates](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays)
 
 The iOS host renders at the viewport’s native pixel resolution for every installation, including XAP-only imports. Wider displays extend the world horizontally, while taller displays extend it vertically. The camera and its visibility bounds expand together. The original 800×480 UI is centered at the same uniform scale, and touch positions map back into that layout. Create an empty `Documents/ProbePresentation` file before launch on iOS, or pass a third argument such as `out/stage6/presentation` to the DesktopGL runner. The next launch captures one original draw with a small view offset at the world effect setters. The capture records the render surface, viewport, requested update interval, update count during that draw and the effect types that received the override. The Stage 0 findings still apply to any future stereo work, including draw-side state writes and cached camera/effect values. [Behavior evidence](../records/behavior-evidence.md#future-stereo-risks-established-now)
 

@@ -78,6 +78,27 @@ public static class FrameworkCompatibility
 
     public static void EndOriginalDraw(Game game) => BridgeSession.Current.EndDraw?.Invoke(game);
 
+    public static void UpdateOriginalFrame(GameTime time) => BridgeSession.Current.UpdateGameFrame?.Invoke(time);
+    public static bool BeginOriginalFrame() => BridgeSession.Current.BeginGameFrame?.Invoke() != false;
+    public static float OriginalDrawElapsedSeconds(GameTime time) => (float)time.ElapsedGameTime.TotalSeconds;
+    public static void BuildOriginalOptions(object page) => BridgeSession.Current.BuildOptions?.Invoke(page);
+    public static void ResetOriginalOptions(object page) => BridgeSession.Current.ResetOptions?.Invoke(page);
+    public static bool HandleOriginalOptionsAction(object page, string action) =>
+        BridgeSession.Current.OptionsAction?.Invoke(page, action) == true;
+    public static bool HandleOriginalOptionsBack(object? page, int target) =>
+        BridgeSession.Current.OptionsBack?.Invoke(page, target) == true;
+
+    public static bool TryFinishImmersiveDraw(Game game)
+    {
+        if (BridgeSession.Current.SkipWindowPresent?.Invoke() != true)
+            return false;
+
+        // On Android the device present releases deferred GL resources. The window swap
+        // normally follows it in AndroidGamePlatform.Present.
+        game.GraphicsDevice.Present();
+        return true;
+    }
+
     public static void BeginScreenUi() => BridgeSession.Current.BeginUiLayer?.Invoke(false);
 
     public static void BeginMenuUi() => BridgeSession.Current.BeginUiLayer?.Invoke(true);
@@ -139,7 +160,7 @@ public static class FrameworkCompatibility
 
     public static int OpenOriginalSave(string filename, bool read, out Stream? stream)
     {
-        if (filename is not ("profile.imp" or "savegame.ims"))
+        if (!OriginalSaveStore.IsSaveName(filename))
             throw new InvalidDataException($"Unexpected original save name: {filename}");
         var saves = BridgeSession.Current.Saves;
         stream = read ? saves.OpenRead(filename) : saves.OpenWrite(filename);

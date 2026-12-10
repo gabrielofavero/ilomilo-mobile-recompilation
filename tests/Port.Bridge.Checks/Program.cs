@@ -328,6 +328,31 @@ static void CheckSaveStreams()
             RequireThrows<InvalidDataException>(
                 () => FrameworkCompatibility.OpenOriginalSave("../profile.imp", true, out _), "save name");
         }
+
+        File.WriteAllBytes(profile, legacy);
+        var levelPath = Path.Combine(directory.FullName, "savegame.ims");
+        File.Move(levelPath, levelPath + ".previous");
+        var publicSaves = Path.Combine(directory.FullName, "Documents", "Saves");
+        using (var session = new BridgeSession { SaveDirectory = publicSaves, Log = logs.Add })
+        {
+            session.MigrateSaves(directory.FullName);
+            Require(Read("profile.imp").SequenceEqual(legacy) && Read("savegame.ims").SequenceEqual(level),
+                "Migration must copy the raw profile and recover a legacy save from its backup");
+            Require(File.ReadAllBytes(profile).SequenceEqual(legacy) && File.Exists(levelPath + ".previous"),
+                "Migration must preserve the legacy files");
+
+            var otherLegacy = directory.CreateSubdirectory("OtherLegacy").FullName;
+            File.WriteAllBytes(Path.Combine(otherLegacy, "profile.imp"), updated);
+            session.MigrateSaves(otherLegacy);
+            Require(Read("profile.imp").SequenceEqual(legacy), "A valid transferred profile must win over a legacy profile");
+        }
+        File.Delete(Path.Combine(publicSaves, "profile.imp"));
+        using (var session = new BridgeSession { SaveDirectory = publicSaves })
+        {
+            session.MigrateSaves(directory.FullName);
+            Require(FrameworkCompatibility.OpenOriginalSave("profile.imp", true, out var deleted) == 1 &&
+                deleted is null, "A later launch must respect removal of the public profile");
+        }
     }
     finally
     {

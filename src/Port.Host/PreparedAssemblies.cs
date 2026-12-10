@@ -14,19 +14,13 @@ internal sealed class PreparedAssemblies
     private static readonly string[] Cultures = ["de-DE", "es-ES", "fr-FR", "it-IT", "sv-SE"];
     private readonly Assembly[] game;
 
-    public PreparedAssemblies(string payload
-#if ILOMILO_QUEST
-        , Func<string, string>? adaptEngine = null
-#endif
-        )
+    public PreparedAssemblies(string payload, Func<string, string>? adaptAssembly = null)
     {
         game = Names.Select(name =>
         {
             var path = Path.GetFullPath(Path.Combine(payload, name + ".dll"));
-#if ILOMILO_QUEST
-            if (name == "IloMilo" && adaptEngine is not null)
-                path = adaptEngine(path);
-#endif
+            if (name is "IloMilo" or "WPGame" && adaptAssembly is not null)
+                path = adaptAssembly(path);
             return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         }).ToArray();
     }

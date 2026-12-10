@@ -17,7 +17,7 @@ $compiler = Join-Path $Ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang.ex
 if (!(Test-Path $compiler)) { throw "Set ANDROID_NDK_HOME to the Windows Android NDK. Missing $compiler" }
 $cpp = Join-Path (Split-Path $compiler -Parent) 'clang++.exe'
 
-$loaderVersion = '1.1.53'
+$loaderVersion = '1.1.63'
 $loaderArtifact = "openxr_loader_for_android-$loaderVersion.aar"
 $cache = Join-Path $root 'out/deps/cache'
 $work = Join-Path $root 'out/android-quest'
@@ -34,7 +34,7 @@ function Get-PinnedDependency([string]$Name, [string]$Source, [string]$Sha256) {
 
 $loaderBase = 'https://repo.maven.apache.org/maven2/org/khronos/openxr/openxr_loader_for_android'
 $loader = Get-PinnedDependency $loaderArtifact "$loaderBase/$loaderVersion/$loaderArtifact" `
-    '8495A9CB5F792D53EFFBEE25825557227DEE2192F15455FBD2214037D0D3B97C'
+    '622419D2F6741C3443A3BEB4779AF0764318EDD01830DE967F24C741EBCDED73'
 $cgltf = Get-PinnedDependency 'cgltf-v1.15.h' 'https://raw.githubusercontent.com/jkuhlmann/cgltf/v1.15/cgltf.h' `
     'E378A21C084BF1F288BB799DE827BB26906EFB024255F1ECF1705EA13F11C6EC'
 $basisArchive = Get-PinnedDependency 'basis-universal-v2_1_0r.tar.gz' `

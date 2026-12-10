@@ -8,9 +8,14 @@ if (args.Length < 2 || args.Length > 3)
 
 try
 {
-    var savePath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[1]))!, "Saves");
+    var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments,
+        Environment.SpecialFolderOption.DoNotVerify);
+    if (string.IsNullOrEmpty(documents))
+        documents = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents");
+    var savePath = Path.Combine(documents, "ilomilo", "Saves");
+    var legacySavePath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[1]))!, "Saves");
     using var session = new OriginalGameSession(args[0], args[1], savePath, desktop: true,
-        probeOutput: args.Length == 3 ? args[2] : null);
+        probeOutput: args.Length == 3 ? args[2] : null, legacySavePath: legacySavePath);
     session.Run();
     return 0;
 }

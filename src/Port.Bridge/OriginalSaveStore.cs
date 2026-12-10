@@ -8,8 +8,44 @@ internal sealed class OriginalSaveStore(string directory, Action<string>? log)
     // The game writes its whole padded buffer and reads once into a buffer of at least this size.
     private const int OriginalBufferSize = 4096;
     private const int MaximumSaveSize = 1024 * 1024;
+    private const string DocumentsMigrationMarker = ".migrated-to-documents";
+    private static readonly string[] SaveNames = ["profile.imp", "savegame.ims"];
     private static ReadOnlySpan<byte> Header => "ILOMILO1"u8;
     private readonly object sync = new();
+
+    public static bool IsSaveName(string name) => SaveNames.Contains(name);
+
+    public void MigrateFrom(string legacyDirectory)
+    {
+        lock (sync)
+        {
+            var marker = Path.Combine(legacyDirectory, DocumentsMigrationMarker);
+            if (!Directory.Exists(legacyDirectory) || File.Exists(marker))
+                return;
+
+            Directory.CreateDirectory(directory);
+            foreach (var name in SaveNames)
+            {
+                var path = Path.Combine(directory, name);
+                if (Read(path, name, allowLegacy: true) is not null || Read(path + ".previous", name) is not null)
+                    continue;
+
+                var legacyPath = Path.Combine(legacyDirectory, name);
+                var previous = Read(legacyPath + ".previous", name);
+                var data = Read(legacyPath, name, allowLegacy: true) ?? previous;
+                if (data is null)
+                    continue;
+
+                Publish(path, data);
+                if (previous is not null && !data.AsSpan().SequenceEqual(previous))
+                    Publish(path + ".previous", previous);
+                log?.Invoke($"Migrated {name} to Documents.");
+            }
+
+            // Keep the source intact and avoid restoring old progress if the user removes a public save later.
+            using var completed = File.Create(marker);
+        }
+    }
 
     public Stream? OpenRead(string name)
     {

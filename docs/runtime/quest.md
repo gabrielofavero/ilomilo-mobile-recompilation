@@ -20,7 +20,7 @@ The title uses the game's live scene camera, and the Quest build places the `cut
 
 **Y** writes the original pinch-zoom accumulator in the touch HUD class, which the level update already applies to the camera. Each press moves to the next fixed stop - widest framing, midpoint, then closest - and wraps, so the first press zooms fully out. The pinch pads themselves are never touched, so their reset does not fight the chosen stop.
 
-The package declares `com.oculus.supportedDevices="quest3|quest3s"`, so it is not offered on Quest 2 even though the passthrough code path is not device specific.
+The package targets Quest 2, Quest 3, and Quest 3S. Mixed Reality requires color passthrough, so Quest 2 runs in Full VR with the usual head tracking and Touch controller input. [Meta Quest device capabilities](https://developers.meta.com/vr/documentation/unity/unity-openxr-settings-quest/)
 
 The soundtrack follows the game's active song. The Quest host downmixes the imported 16-bit PCM WAV to an OpenAL mono stream and places it in front of the starting view. Turn your head to check its direction. Use the on-device XAP import for this check so the audio is prepared as PCM WAV.
 
@@ -28,7 +28,7 @@ The soundtrack follows the game's active song. The Quest host downmixes the impo
 
 Run `./scripts/build-quest.ps1` from PowerShell. It uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned OpenXR loader, cgltf header, and Basis Universal source archive, then exports the signed APK to `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest.apk`. [Android build prerequisites](android-game.md#build-and-stage)
 
-Sideload the APK to the Quest 3, then open **Library → Unknown Sources → ilomilo**. On first launch, the app opens its setup panel. Import the verified ilomilo v1.2.0.0 XAP with **Choose XAP** and **Begin Import**. The setup activity opens the immersive view when preparation finishes. [Meta sideloading guide](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/)
+Sideload the APK to your headset, then open **Library → Unknown Sources → ilomilo**. On first launch, the app opens its setup panel. Import the verified ilomilo v1.2.0.0 XAP with **Choose XAP** and **Begin Import**. The setup activity opens the immersive view when preparation finishes. [Meta sideloading guide](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/)
 
 The package ID is `org.ilomilo.mobile.quest`. If the app is installed and you need to launch it directly from an authorized ADB connection, use:
 
@@ -38,9 +38,13 @@ adb shell am start -a android.intent.action.MAIN -c com.oculus.intent.category.V
 
 Build 13 imports a verified PC or Xbox donor on immersive startup, including donors added after the XAP setup. Put the donor in the app’s external `files/Documents` directory. Updated character atlases use the donor's face and blend the phone eyes into their original UV positions. Older overlays remain usable and refresh the two character atlases when a donor is available again.
 
+Saves are portable between Quest and the other ports. On Quest, the folder is `Android/data/org.ilomilo.mobile.quest/files/Documents/Saves/`. Close the game before transferring it. The Full VR or Mixed Reality preference and frame rate limit stay in the headset's app settings. The first launch after updating copies valid saves from the old internal directory and preserves the originals. A valid save already in Documents takes priority.
+
 The scene requests 2× MSAA when the graphics device supports it. OpenXR diagnostics use the `IlomiloQuest` logcat tag. It records the negotiated eye dimensions, scene framebuffer dimensions and sample count, and the source, dimensions, format, and mip count of textures loaded by the game.
 
-Use either controller's trigger to select the title and menu items or dismiss a tutorial prompt. The menu pointers use translucent white rays and round reticles at panel hits. In a level, check both thumbsticks, box handling, and character switching with the touch HUD hidden. Press **X** to switch between Full VR and Mixed Reality on the title screen, main menu, or in a level. Relaunch the app to verify that it restores the selected mode. Press **Y** to step through the zoom stops. Open the pause menu with the left **Menu** button and use the pointer to select **Resume**. Hold the **Meta** button on the right controller to bring an open panel in front of your current view, then turn your head to check that it stays in place.
+**Options → FPS limit** replaces **Controls** and cycles through **30**, **60**, **120** and **unlocked**. The selection is saved on the headset and defaults to **unlocked**. That mode requests up to 207 Hz on supported Quest 3 displays and 120 Hz on Quest 3S and Quest 2. With a cap selected, OpenXR reprojects the last stereo frame between fresh renders. Gameplay keeps its original simulation intervals. Every five seconds of focused gameplay, `Gameplay average FPS` reports fresh renders per second in the game log and `adb logcat -s IlomiloQuest`. Logcat also reports the initial, requested, and changed display rates. [Meta display refresh rates](https://developers.meta.com/vr/documentation/native/android/mobile-display-refresh-rate/)
+
+Use either controller's trigger to select the title and menu items or dismiss a tutorial prompt. The menu pointers use translucent white rays and round reticles at panel hits. In a level, check both thumbsticks, box handling, and character switching with the touch HUD hidden. On Quest 3 or 3S, press **X** to switch between Full VR and Mixed Reality on the title screen, main menu, or in a level, then relaunch the app to verify that it restores the selected mode. On Quest 2, press **X** and verify that Full VR stays active. Press **Y** to step through the zoom stops. Open the pause menu with the left **Menu** button and use the pointer to select **Resume**. Hold the **Meta** button on the right controller to bring an open panel in front of your current view, then turn your head to check that it stays in place.
 
 ## Build 1 validation
 
@@ -121,5 +125,7 @@ SHA-256 `43b82400597f01fec6a4000c6991d618ce6f87129cfd3853f89359f54fd5ecab`.
 ## Build 13 validation
 
 Version 0.9.3 passed Android v2/v3 signature verification, 16 KiB ZIP alignment, ARM64 archive checks, and the immersive launcher check. Real PC and Xbox 360 donors produced identical character atlases. The import check replaced both older atlases in an existing overlay and reopened it after removing the donor. Offscreen OpenGL ES resolved 2× scene MSAA and preserved partial coverage over passthrough. Headset visual and frame-time checks are pending.
+
+The packaged manifest lists all three Quest models and declares passthrough optional. Off-device checks confirmed that the app stays in Full VR when the passthrough extension, color passthrough, or alpha blending is unavailable. Quest 2 gameplay still awaits headset testing.
 
 SHA-256 `c123191975fd2baae75bb908c9decb73325477632233bd89839f7a364f41ca3f`.

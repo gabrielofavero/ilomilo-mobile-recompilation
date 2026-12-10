@@ -15,7 +15,7 @@
   </queries>
   <application android:allowBackup="false" android:appCategory="game"
                android:icon="@mipmap/ic_launcher" android:enableOnBackInvokedCallback="false">
-    <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
+    <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|quest3|quest3s" />
     <activity android:name="crc643acfa217f08e6133.MainActivity" android:exported="false"
               android:configChanges="density|keyboardHidden|orientation|smallestScreenSize|screenLayout|screenSize|uiMode"
               android:label="ilomilo Setup" android:launchMode="singleTask" android:screenOrientation="user">

@@ -53,17 +53,19 @@ typedef struct {
     EGLContext game_context, context;
     EGLSurface surface;
     XrInstance instance;
-    XrSystemId system;
     XrSession session;
     XrSpace local, head_space;
     QuestInput input;
     QuestModels models;
     Eye eyes[EYE_COUNT];
     XrView views[EYE_COUNT];
-    XrTime frame_time, recenter_time;
+    XrCompositionLayerProjectionView last_projection[EYE_COUNT];
+    XrTime frame_time, recenter_time, draw_deadline;
     SceneFrame frame;
     int32_t scene_width, scene_height, max_width, max_height;
-    bool running, focused, frame_open, touch_plus, recenter_pending;
+    int fps_limit;
+    bool running, focused, frame_open, touch_plus, recenter_pending, display_refresh_extension;
+    bool can_reuse_projection;
     XrPassthroughFB passthrough;
     XrPassthroughLayerFB passthrough_layer;
     PFN_xrCreatePassthroughFB passthrough_create;
@@ -74,7 +76,7 @@ typedef struct {
     PFN_xrDestroyPassthroughLayerFB passthrough_layer_destroy;
     PFN_xrPassthroughLayerPauseFB passthrough_layer_pause;
     PFN_xrPassthroughLayerResumeFB passthrough_layer_resume;
-    bool passthrough_supported, passthrough_requested, passthrough_active, alpha_blend_supported;
+    bool passthrough_extension, passthrough_supported, passthrough_requested, passthrough_active;
     GLuint framebuffer, program, vao, vertices;
     GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay, scene_alpha, scene_fade;
     GLint object_rotation, object_position, shift, scale, ray_opacity, ui_crop, model_color, model_style;
@@ -301,9 +303,8 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
     };
     if (!XR_CHECK(((PFN_xrInitializeLoaderKHR)loader)((const XrLoaderInitInfoBaseHeaderKHR *)&init)))
         return false;
-    const char *extensions[5] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
+    const char *extensions[6] = {XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME};
     uint32_t count = 0, enabled = 2, render_model_version = 0;
-    bool passthrough_extension = false;
     if (XR_SUCCEEDED(xrEnumerateInstanceExtensionProperties(NULL, 0, &count, NULL)) && count) {
         XrExtensionProperties *available = calloc(count, sizeof *available);
         if (available) {
@@ -315,8 +316,12 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
                         quest->touch_plus = true;
                     if (!strcmp(available[i].extensionName, XR_FB_RENDER_MODEL_EXTENSION_NAME))
                         render_model_version = available[i].extensionVersion;
-                    if (!strcmp(available[i].extensionName, XR_FB_PASSTHROUGH_EXTENSION_NAME))
-                        passthrough_extension = true;
+                    if (!strcmp(available[i].extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME))
+                        quest->display_refresh_extension = true;
+                    // Revision 3 added the system capability flags needed to check for color passthrough.
+                    if (!strcmp(available[i].extensionName, XR_FB_PASSTHROUGH_EXTENSION_NAME) &&
+                            available[i].extensionVersion >= 3)
+                        quest->passthrough_extension = true;
                 }
             free(available);
         }
@@ -325,8 +330,10 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
         extensions[enabled++] = XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME;
     if (render_model_version)
         extensions[enabled++] = XR_FB_RENDER_MODEL_EXTENSION_NAME;
-    if (passthrough_extension)
+    if (quest->passthrough_extension)
         extensions[enabled++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
+    if (quest->display_refresh_extension)
+        extensions[enabled++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
     XrInstanceCreateInfoAndroidKHR android = {
         .type = XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR, .applicationVM = vm, .applicationActivity = activity
     };
@@ -337,21 +344,13 @@ static bool create_instance(Quest *quest, JNIEnv *env, jobject activity, XrSyste
         }
     };
     XrSystemGetInfo system_info = {.type = XR_TYPE_SYSTEM_GET_INFO, .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
-    if (!XR_CHECK(xrCreateInstance(&info, &quest->instance)) || !XR_CHECK(xrGetSystem(quest->instance, &system_info, system)))
-        return false;
-    quest->system = *system;
-    uint32_t blend_count = 0;
-    if (XR_CHECK(xrEnumerateEnvironmentBlendModes(quest->instance, quest->system,
-            XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &blend_count, NULL)) && blend_count) {
-        XrEnvironmentBlendMode *modes = calloc(blend_count, sizeof *modes);
-        if (modes && XR_CHECK(xrEnumerateEnvironmentBlendModes(quest->instance, quest->system,
-                XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, blend_count, &blend_count, modes)))
-            for (uint32_t i = 0; i < blend_count; i++)
-                quest->alpha_blend_supported |= modes[i] == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
-        free(modes);
+    XrResult created = xrCreateInstance(&info, &quest->instance);
+    if (created == XR_ERROR_API_VERSION_UNSUPPORTED) {
+        info.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 53);
+        created = xrCreateInstance(&info, &quest->instance);
     }
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Runtime blend modes: %u, alpha blend %s",
-        blend_count, quest->alpha_blend_supported ? "supported" : "unavailable");
+    if (!xr_ok(created, "xrCreateInstance") || !XR_CHECK(xrGetSystem(quest->instance, &system_info, system)))
+        return false;
     quest_models_init(&quest->models, quest->instance, render_model_version);
     __android_log_print(ANDROID_LOG_INFO, TAG, "Runtime controller model support: %s",
         quest->models.load ? "XR_FB_render_model" : "unavailable");
@@ -366,23 +365,95 @@ static bool load_proc(XrInstance instance, const char *name, PFN_xrVoidFunction 
     return false;
 }
 
-static void create_passthrough(Quest *quest)
+static float display_rate_priority(float rate, int limit)
 {
-    XrSystemPassthroughPropertiesFB properties = {.type = XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES_FB};
+    if (!limit)
+        return rate;
+    if (fabsf(rate - limit) < 0.05f)
+        return 1000.0f;
+    float ratio = rate / limit;
+    if (ratio > 1.0f && fabsf(ratio - roundf(ratio)) < 0.001f)
+        return 900.0f - rate;
+    return rate < limit ? 500.0f + rate : 250.0f - rate;
+}
+
+static void request_display_refresh_rate(Quest *quest, int limit)
+{
+    if (!quest->display_refresh_extension) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR display refresh selection unavailable; using the runtime default");
+        return;
+    }
+    PFN_xrVoidFunction enumerate, request, get;
+    if (!load_proc(quest->instance, "xrEnumerateDisplayRefreshRatesFB", &enumerate) ||
+        !load_proc(quest->instance, "xrRequestDisplayRefreshRateFB", &request))
+        return;
+    float active;
+    if (load_proc(quest->instance, "xrGetDisplayRefreshRateFB", &get) &&
+        XR_CHECK(((PFN_xrGetDisplayRefreshRateFB)get)(quest->session, &active)))
+        __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR initial display refresh: %.1f Hz", active);
+
+    uint32_t count = 0;
+    PFN_xrEnumerateDisplayRefreshRatesFB enumerate_rates = (PFN_xrEnumerateDisplayRefreshRatesFB)enumerate;
+    if (!XR_CHECK(enumerate_rates(quest->session, 0, &count, NULL)) || !count)
+        return;
+    float *rates = calloc(count, sizeof *rates);
+    if (!rates)
+        return;
+    if (XR_CHECK(enumerate_rates(quest->session, count, &count, rates))) {
+        // For a cap, prefer the same display rate or an exact multiple so frames
+        // repeat evenly. The unlocked setting uses Meta's full-resolution limit.
+        for (;;) {
+            uint32_t best = count;
+            float priority = -1.0f;
+            for (uint32_t i = 0; i < count; i++) {
+                if (rates[i] <= 0.0f || rates[i] > 207.0f)
+                    continue;
+                float candidate = display_rate_priority(rates[i], limit);
+                if (candidate > priority) {
+                    best = i;
+                    priority = candidate;
+                }
+            }
+            if (best == count)
+                break;
+            float rate = rates[best];
+            if (XR_CHECK(((PFN_xrRequestDisplayRefreshRateFB)request)(quest->session, rate))) {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR requested display refresh: %.1f Hz", rate);
+                free(rates);
+                return;
+            }
+            rates[best] = 0.0f;
+        }
+    }
+    free(rates);
+    __android_log_print(ANDROID_LOG_WARN, TAG, "No OpenXR display refresh request succeeded; using the runtime default");
+}
+
+static void create_passthrough(Quest *quest, XrSystemId system)
+{
+    if (!quest->passthrough_extension)
+        return;
+
     XrSystemPassthroughProperties2FB capabilities = {.type = XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES2_FB};
-    properties.next = &capabilities;
-    XrSystemProperties system = {.type = XR_TYPE_SYSTEM_PROPERTIES, .next = &properties};
-    if (!XR_CHECK(xrGetSystemProperties(quest->instance, quest->system, &system))) {
-        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality needs xrGetSystemProperties");
+    XrSystemProperties properties = {.type = XR_TYPE_SYSTEM_PROPERTIES, .next = &capabilities};
+    if (!XR_CHECK(xrGetSystemProperties(quest->instance, system, &properties)))
+        return;
+    if (!(capabilities.capabilities & XR_PASSTHROUGH_CAPABILITY_COLOR_BIT_FB)) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Color passthrough is unavailable, using Full VR");
         return;
     }
-    __android_log_print(ANDROID_LOG_INFO, TAG, "System passthrough: supported %d, capabilities %#llx",
-        properties.supportsPassthrough, (unsigned long long)capabilities.capabilities);
-    if (!properties.supportsPassthrough || !(capabilities.capabilities & XR_PASSTHROUGH_CAPABILITY_BIT_FB)) {
-        __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality is unavailable on this runtime");
-        return;
+    uint32_t blend_count = 0;
+    bool alpha_blend_supported = false;
+    if (XR_CHECK(xrEnumerateEnvironmentBlendModes(quest->instance, system,
+            XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &blend_count, NULL)) && blend_count) {
+        XrEnvironmentBlendMode *modes = calloc(blend_count, sizeof *modes);
+        if (modes && XR_CHECK(xrEnumerateEnvironmentBlendModes(quest->instance, system,
+                XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, blend_count, &blend_count, modes)))
+            for (uint32_t i = 0; i < blend_count; i++)
+                alpha_blend_supported |= modes[i] == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
+        free(modes);
     }
-    if (!quest->alpha_blend_supported) {
+    if (!alpha_blend_supported) {
         __android_log_print(ANDROID_LOG_WARN, TAG, "Mixed reality needs the alpha blend environment blend mode");
         return;
     }
@@ -476,7 +547,7 @@ static bool create_session(Quest *quest, XrSystemId system)
     if (!XR_CHECK(xrCreateReferenceSpace(quest->session, &local, &quest->head_space)) ||
         !quest_input_create(&quest->input, quest->instance, quest->session, quest->touch_plus))
         return false;
-    create_passthrough(quest);
+    create_passthrough(quest, system);
     return true;
 }
 
@@ -630,6 +701,13 @@ static bool poll_events(Quest *quest)
             return false;
         if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
             return false;
+        if (event.type == XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB) {
+            const XrEventDataDisplayRefreshRateChangedFB *change =
+                (const XrEventDataDisplayRefreshRateChangedFB *)&event;
+            __android_log_print(ANDROID_LOG_INFO, TAG, "OpenXR display refresh changed: %.1f to %.1f Hz",
+                change->fromDisplayRefreshRate, change->toDisplayRefreshRate);
+            continue;
+        }
         if (event.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
             const XrEventDataReferenceSpaceChangePending *change =
                 (const XrEventDataReferenceSpaceChangePending *)&event;
@@ -650,6 +728,8 @@ static bool poll_events(Quest *quest)
             if (!XR_CHECK(xrBeginSession(quest->session, &begin)))
                 return false;
             quest->running = true;
+            quest->fps_limit = -1;
+            quest->can_reuse_projection = false;
             break;
         }
         case XR_SESSION_STATE_STOPPING:
@@ -691,17 +771,52 @@ static bool end_frame(Quest *quest, const XrCompositionLayerProjection *layer)
     return XR_CHECK(xrEndFrame(quest->session, &end));
 }
 
-__attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame *output)
+static bool submit_projection(Quest *quest, const XrCompositionLayerProjectionView *views)
 {
+    XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
+        .layerFlags = quest->passthrough_active ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0,
+        .space = quest->local, .viewCount = EYE_COUNT, .views = views};
+    return end_frame(quest, &layer);
+}
+
+static bool should_draw(Quest *quest, XrDuration display_period)
+{
+    if (!quest->fps_limit)
+        return true;
+    XrDuration period = 1000000000LL / quest->fps_limit;
+    XrDuration tolerance = (display_period < period ? display_period : period) / 4;
+    XrTime now = quest->frame_time;
+    if (quest->can_reuse_projection && now + tolerance < quest->draw_deadline)
+        return false;
+    if (!quest->draw_deadline || now >= quest->draw_deadline + period)
+        quest->draw_deadline = now;
+    quest->draw_deadline += period;
+    return true;
+}
+
+__attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame *output, int fps_limit)
+{
+    *output = (SceneFrame){0};
     if (eglGetCurrentContext() != quest->game_context)
         return -2;
     if (quest->frame_open && !end_frame(quest, NULL))
         return -1;
     if (!poll_events(quest))
         return -1;
+    output->focused = quest->focused;
     if (!quest->running)
         return 0;
+    if (fps_limit != quest->fps_limit) {
+        quest->fps_limit = fps_limit;
+        quest->draw_deadline = 0;
+        request_display_refresh_rate(quest, fps_limit);
+    }
+    bool old_passthrough = quest->passthrough_active;
     apply_passthrough(quest);
+    if (old_passthrough != quest->passthrough_active) {
+        quest->can_reuse_projection = false;
+        quest->draw_deadline = 0;
+    }
     XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState frame = {.type = XR_TYPE_FRAME_STATE};
     XrFrameBeginInfo begin = {.type = XR_TYPE_FRAME_BEGIN_INFO};
@@ -712,6 +827,10 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
     quest->frame_open = true;
     if (!frame.shouldRender)
         return end_frame(quest, NULL) ? 0 : -1;
+    // While the next game frame is pending, let OpenXR reproject the last
+    // stereo frame from the poses used to render its swapchain images.
+    if (!should_draw(quest, frame.predictedDisplayPeriod))
+        return submit_projection(quest, quest->last_projection) ? 2 : -1;
 
     XrViewLocateInfo locate = {.type = XR_TYPE_VIEW_LOCATE_INFO,
         .viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
@@ -924,10 +1043,7 @@ __attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint tex
                 .imageRect.extent = {quest->eyes[i].width, quest->eyes[i].height}
             }};
     }
-    XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
-        .layerFlags = quest->passthrough_active ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0,
-        .space = quest->local, .viewCount = EYE_COUNT, .views = projections};
-    bool ended = end_frame(quest, complete ? &layer : NULL);
+    bool ended = complete ? submit_projection(quest, projections) : end_frame(quest, NULL);
     // Prevent the game from overwriting the shared scene texture while the XR context reads it.
     GLsync scene_read = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
@@ -936,8 +1052,11 @@ __attribute__((visibility("default"))) int quest_submit(Quest *quest, GLuint tex
         glWaitSync(scene_read, 0, GL_TIMEOUT_IGNORED);
         glDeleteSync(scene_read);
     }
-    if (ended && complete)
+    if (ended && complete) {
+        memcpy(quest->last_projection, projections, sizeof projections);
+        quest->can_reuse_projection = true;
         return 1;
+    }
     __android_log_print(ANDROID_LOG_ERROR, TAG, "Submit failed: ended %d, eyes %d, fence %d",
         ended, complete, scene_read != NULL);
     return -1;

@@ -60,6 +60,9 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 
     public void Begin(Game game)
     {
+#if ILOMILO_QUEST
+        SkipWindowPresent = false;
+#endif
         if (!scaleToDisplay && !Probing)
             return;
 
@@ -234,6 +237,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     public RenderTarget2D? Target() => previousTargets is null ? null : target;
 
 #if ILOMILO_QUEST
+    public bool SkipWindowPresent { get; set; }
     public Func<Point?>? BeginImmersiveDraw { get; set; }
     public Action<ImmersiveFrame>? EndImmersiveDraw { get; set; }
     public Func<TouchCollection>? ReadImmersiveTouches { get; set; }
@@ -410,19 +414,11 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 #endif
             device.SetRenderTargets(previousTargets);
             device.Viewport = viewport;
-            presenter!.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.LinearClamp);
-            var scene = target!;
-            presenter.Draw(scene, new Rectangle(0, 0, viewport.Width, viewport.Height), Color.White);
-            if (OperatingSystem.IsAndroid() && drawingSplash && scene.Width == viewport.Width && scene.Height == viewport.Height)
-                PresentSplashMargins(presenter, scene);
-            presenter.End();
 #if ILOMILO_QUEST
-            if (usedMenu)
-            {
-                presenter.Begin(blendState: BlendState.AlphaBlend, samplerState: SamplerState.LinearClamp);
-                presenter.Draw(menuLayer!, Vector2.Zero, Color.White);
-                presenter.End();
-            }
+            if (!SkipWindowPresent)
+#endif
+                DrawWindowFrame();
+#if ILOMILO_QUEST
             var ui = new Vector4(canvas.UiOrigin.X / canvas.Width, canvas.UiOrigin.Y / canvas.Height,
                 GameCanvas.OriginalWidth / (float)canvas.Width, GameCanvas.OriginalHeight / (float)canvas.Height);
             EndImmersiveDraw?.Invoke(new(target!, usedMenu ? menuLayer : null, ui, drawingSplash));
@@ -450,6 +446,25 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             device.ScissorRectangle = scissor;
             previousTargets = null;
         }
+    }
+
+    private void DrawWindowFrame()
+    {
+        var batch = presenter!;
+        var scene = target!;
+        batch.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.LinearClamp);
+        batch.Draw(scene, new Rectangle(0, 0, viewport.Width, viewport.Height), Color.White);
+        if (OperatingSystem.IsAndroid() && drawingSplash && scene.Width == viewport.Width && scene.Height == viewport.Height)
+            PresentSplashMargins(batch, scene);
+        batch.End();
+#if ILOMILO_QUEST
+        if (usedMenu)
+        {
+            batch.Begin(blendState: BlendState.AlphaBlend, samplerState: SamplerState.LinearClamp);
+            batch.Draw(menuLayer!, Vector2.Zero, Color.White);
+            batch.End();
+        }
+#endif
     }
 
     private void PresentSplashMargins(SpriteBatch batch, RenderTarget2D frame)

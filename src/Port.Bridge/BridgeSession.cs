@@ -62,9 +62,18 @@ public sealed class BridgeSession : IDisposable
                     SaveDirectory ?? throw new InvalidOperationException("The host has no save directory."), Log);
         }
     }
+    public void MigrateSaves(string legacyDirectory) => Saves.MigrateFrom(legacyDirectory);
+
     public bool? OfflineTrial { get; init; }
     public Action<Game>? BeginDraw { get; init; }
     public Action<Game>? EndDraw { get; init; }
+    public Action<GameTime>? UpdateGameFrame { get; init; }
+    public Func<bool>? BeginGameFrame { get; init; }
+    public Action<object>? BuildOptions { get; init; }
+    public Action<object>? ResetOptions { get; init; }
+    public Func<object, string, bool>? OptionsAction { get; init; }
+    public Func<object?, int, bool>? OptionsBack { get; init; }
+    public Func<bool>? SkipWindowPresent { get; init; }
     public Action<bool>? BeginUiLayer { get; init; }
     public Action? EndUiLayer { get; init; }
     public Func<RenderTarget2D?>? PresentationTarget { get; init; }

@@ -22,15 +22,23 @@ internal sealed class OriginalGameSession : IDisposable
     private IGraphicsDeviceService? androidGraphics;
     private bool musicSuspended;
     private bool disposed;
+#if ANDROID || IOS
+    private readonly MobileGameClock gameClock;
+#if !ILOMILO_QUEST
+    private readonly GameplayFrameRate gameplayFps;
+#endif
+    public MobileFrameRate FrameRate { get; }
+    public Func<bool>? AllowMobileDraw { get; set; }
+#endif
 
     public OriginalGameSession(string payload, string logPath, string savePath, bool desktop = false,
         string? probeOutput = null, bool traceTouches = false,
         Func<(double X, double Y, double Z)?>? readAccelerometer = null,
         Func<Game, Viewport, Rectangle>? readSafeArea = null,
         IReadOnlyDictionary<string, byte[]>? enhancedContent = null,
-        bool enableEmulatedTouch = false, IEnumerable<string>? enhancedSongPaths = null
-#if ILOMILO_QUEST
-        , Func<string, string>? adaptEngine = null
+        bool enableEmulatedTouch = false, IEnumerable<string>? enhancedSongPaths = null, string? legacySavePath = null
+#if ANDROID || IOS
+        , MobileFrameRate? frameRate = null
 #endif
         )
     {
@@ -38,8 +46,8 @@ internal sealed class OriginalGameSession : IDisposable
         var contentRoot = Path.Combine(payload, "Content");
         var songPaths = enhancedSongPaths?.Select(Path.GetFullPath).ToHashSet(StringComparer.Ordinal);
         var assemblies = new PreparedAssemblies(payload
-#if ILOMILO_QUEST
-            , adaptEngine
+#if ANDROID || IOS
+            , MobileGameAssembly.Adapt
 #endif
             );
         OriginalLevelReader.Register(assemblies.Engine, assemblies.Skinning);
@@ -50,6 +58,16 @@ internal sealed class OriginalGameSession : IDisposable
             AndroidFileSongReader.Register();
         var entry = assemblies.Entry.GetType("WPGame.Game1", throwOnError: true)!;
         var engine = entry.BaseType!;
+#if ANDROID || IOS
+        const bool quest =
+#if ILOMILO_QUEST
+            true;
+#else
+            false;
+#endif
+        FrameRate = frameRate ?? new MobileFrameRate(null, quest ? 0 : 30, null);
+        var optionsMenu = new MobileOptions(engine, FrameRate, quest);
+#endif
         var leaderboardScores = new OriginalLeaderboardScores(engine);
         var logField = engine.GetField("a2", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             ?? throw new MissingFieldException(engine.FullName, "a2");
@@ -57,6 +75,15 @@ internal sealed class OriginalGameSession : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(logPath))!);
         Directory.CreateDirectory(savePath);
         gameLog = new GameLog(logPath) { AutoFlush = true };
+#if (ANDROID || IOS) && !ILOMILO_QUEST
+        gameplayFps = new("rendered frames", message =>
+        {
+            gameLog.WriteLine(message);
+#if ANDROID
+            Android.Util.Log.Info("PortAndroidPlayer", message);
+#endif
+        });
+#endif
         Action<string>? loadedTexture = null;
 #if ILOMILO_QUEST
         loadedTexture = message =>
@@ -76,7 +103,6 @@ internal sealed class OriginalGameSession : IDisposable
         int GetScreen() => Convert.ToInt32(screen!.GetValue(Game));
         screenReader = screen is null ? null : GetScreen;
 #if ILOMILO_QUEST
-        if (adaptEngine is not null)
         {
             var level = engine.GetField("ac", staticGameMembers)
                 ?? throw new MissingFieldException(engine.FullName, "ac");
@@ -117,8 +143,25 @@ internal sealed class OriginalGameSession : IDisposable
             SaveDirectory = Path.GetFullPath(savePath),
             ReadLocalLeaderboardScore = leaderboardScores.Read,
             BeginDraw = presentation is null ? null : presentation.Begin,
+#if ANDROID || IOS
+            UpdateGameFrame = time => gameClock!.Advance(time),
+            BeginGameFrame = BeginMobileDraw,
+            BuildOptions = optionsMenu.Build,
+            ResetOptions = optionsMenu.Reset,
+            OptionsAction = optionsMenu.HandleAction,
+            OptionsBack = optionsMenu.HandleBack,
+#endif
+#if (ANDROID || IOS) && !ILOMILO_QUEST
+            EndDraw = game =>
+            {
+                presentation?.End(game);
+                gameplayFps.Record(Screen == 11 && game.IsActive, rendered: true);
+            },
+#else
             EndDraw = presentation is null ? null : presentation.End,
+#endif
 #if ILOMILO_QUEST
+            SkipWindowPresent = () => presentation!.SkipWindowPresent,
             BeginUiLayer = presentation!.BeginUiLayer,
             EndUiLayer = presentation!.EndUiLayer,
             SceneClearColor = presentation!.SceneClearColor,
@@ -139,6 +182,8 @@ internal sealed class OriginalGameSession : IDisposable
         Game? game = null;
         try
         {
+            if (legacySavePath is not null)
+                bridge.MigrateSaves(legacySavePath);
             logField.SetValue(null, gameLog);
             game = (Game)(Activator.CreateInstance(entry) ?? throw new InvalidOperationException("Game construction failed."));
             if (enableEmulatedTouch)
@@ -154,6 +199,13 @@ internal sealed class OriginalGameSession : IDisposable
                 LogOverride, songPaths, loadedTexture);
             oldContent.Dispose();
             Game = game;
+#if ANDROID || IOS
+            var update = entry.GetMethod(MobileGameAssembly.SimulationUpdate,
+                BindingFlags.Instance | BindingFlags.NonPublic)?.CreateDelegate<Action<GameTime>>(Game)
+                ?? throw new MissingMethodException(entry.FullName, MobileGameAssembly.SimulationUpdate);
+            gameClock = new(() => Game.TargetElapsedTime, Game.MaxElapsedTime, update);
+            Game.IsFixedTimeStep = false;
+#endif
             if (scaleToDisplay)
             {
                 // The Windows Phone handler immediately resumes any paused song.
@@ -201,6 +253,24 @@ internal sealed class OriginalGameSession : IDisposable
 
     public Game Game { get; }
     public int Screen => screenReader?.Invoke() ?? -1;
+#if ANDROID || IOS
+    private bool BeginMobileDraw()
+    {
+        if (AllowMobileDraw?.Invoke() == false)
+            return false;
+        gameClock.BeginDraw();
+        return true;
+    }
+
+    public void ResetElapsedTime()
+    {
+        gameClock.ResetElapsedTime();
+#if !ILOMILO_QUEST
+        gameplayFps.Reset();
+#endif
+        Game.ResetElapsedTime();
+    }
+#endif
 #if ILOMILO_QUEST
     public GamePresentation ImmersivePresentation => presentation!;
     public Action? RequestImmersivePause { get; }

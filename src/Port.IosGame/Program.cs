@@ -393,10 +393,16 @@ public sealed class AppDelegate : UIApplicationDelegate
                 ? Path.Combine(documents, "presentation")
                 : null;
             accelerometer = new CMMotionManager { AccelerometerUpdateInterval = 1.0 / 50 };
-            session = new(prepared.Payload, logPath, Path.Combine(support, "Saves"), probeOutput: probe,
+            var preferences = NSUserDefaults.StandardUserDefaults;
+            const string frameRateKey = "fpsLimit";
+            preferences.RegisterDefaults(NSDictionary.FromObjectAndKey(NSNumber.FromInt32(30), new NSString(frameRateKey)));
+            var frameRate = new MobileFrameRate(
+                (int)preferences.IntForKey(frameRateKey), 30, limit => preferences.SetInt(limit, frameRateKey));
+            session = new(prepared.Payload, logPath, Path.Combine(documents, "Saves"), probeOutput: probe,
+                legacySavePath: Path.Combine(support, "Saves"),
                 traceTouches: File.Exists(Path.Combine(documents, "ProbeTouch")),
                 readAccelerometer: accelerometer.AccelerometerAvailable ? ReadAccelerometer : null,
-                readSafeArea: ReadSafeArea, enhancedContent: textures.BuildContentOverrides());
+                readSafeArea: ReadSafeArea, enhancedContent: textures.BuildContentOverrides(), frameRate: frameRate);
             session.Record($"Build {NSBundle.MainBundle.InfoDictionary?["CFBundleVersion"]}, source: {prepared.Source}.");
             foreach (var diagnostic in textures.Diagnostics)
                 session.Record(diagnostic);
@@ -411,6 +417,8 @@ public sealed class AppDelegate : UIApplicationDelegate
                 gameWindow.WindowScene = scene;
             gameWindow.Frame = landscapeBounds;
             gameView.Frame = gameWindow.Bounds;
+            var displayRate = new IosFrameRate(session.Game, gameWindow, frameRate);
+            session.AllowMobileDraw = displayRate.Apply;
             music = new IosMusic(session);
             Window = gameWindow;
             session.Run();
@@ -474,7 +482,7 @@ public sealed class AppDelegate : UIApplicationDelegate
 
     private void ResumeInputAndAudio()
     {
-        session?.Game.ResetElapsedTime();
+        session?.ResetElapsedTime();
         music?.SetActive(true);
         if (accelerometer is { AccelerometerAvailable: true, AccelerometerActive: false })
             accelerometer.StartAccelerometerUpdates();

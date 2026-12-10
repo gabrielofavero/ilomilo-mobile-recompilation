@@ -78,14 +78,16 @@ adb -s "$serial" shell "echo $sha | run-as $app sh -c 'cat > $root/current.tmp'"
 adb -s "$serial" shell run-as "$app" mv "$root/current.tmp" "$root/current"
 ```
 
-Open **ilomilo**. If the app was opened before the payload was staged, tap **Rescan Documents** in build 13 or **Retry** in build 12. Saves live in `files/Saves/`. App updates with the same package ID and signing key retain the saves and payload.
+Open **ilomilo**. If the app was opened before the payload was staged, tap **Rescan Documents** in build 13 or **Retry** in build 12. Saves live in `Android/data/org.ilomilo.recompilation/files/Documents/Saves/`. On the first launch after updating, the game copies valid saves from its old internal `files/Saves/` directory and preserves the originals. A valid save already in Documents takes priority. Close the game before copying the folder to or from another device.
 
 ```sh
 adb -s "$serial" shell run-as "$app" cat files/game.log
-adb -s "$serial" shell run-as "$app" ls -l files/Saves
+adb -s "$serial" shell ls -l "/sdcard/Android/data/$app/files/Documents/Saves"
 ```
 
 ## Gameplay checks
+
+**Options → FPS limit** cycles through **30**, **60**, **120** and **unlocked**. The default is **30** and the selection is saved on the device. **Audio** opens the original sound effects and music volume sliders. Gameplay timing is independent of rendering, and `game.log` reports the average rendered FPS every five seconds of play. [Android display refresh rates](https://developer.android.com/games/optimize/display-refresh-rate-change)
 
 Start on the emulator. Open the menu, check that it has no Exit icon, complete a level with character switching, and close the app through the system. Cold-launch again and verify the completion is retained. Exercise Android Back, Home and resume, and a change in display dimensions. Check the game's title, touch hit targets, and audio after each return. To trace presses and releases or capture the presentation viewport, create `files/ProbeTouch` or `files/ProbePresentation` in app storage before launch.
 

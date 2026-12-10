@@ -332,6 +332,8 @@ public class MainActivity : AndroidGameActivity
         var log = Path.Combine(files, "game.log");
         try
         {
+            var documents = GetExternalFilesDir(Android.OS.Environment.DirectoryDocuments)?.AbsolutePath
+                ?? throw new IOException("The ilomilo Documents folder is unavailable.");
             var features = PackageManager!;
             var emulatedTouch = features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureFaketouch) &&
                 !features.HasSystemFeature(Android.Content.PM.PackageManager.FeatureTouchscreen);
@@ -345,16 +347,23 @@ public class MainActivity : AndroidGameActivity
 #if ILOMILO_QUEST
             questEngineStarted = true;
 #endif
-            session = new(prepared.Payload, log, Path.Combine(files, "Saves"),
+            var preferences = GetSharedPreferences("game-display", Android.Content.FileCreationMode.Private)!;
+            const string frameRateKey = "fpsLimit";
+            var frameRate = new MobileFrameRate(
+                preferences.Contains(frameRateKey) ? preferences.GetInt(frameRateKey, 30) : null,
+#if ILOMILO_QUEST
+                0,
+#else
+                30,
+#endif
+                limit => preferences.Edit()!.PutInt(frameRateKey, limit)!.Apply());
+            session = new(prepared.Payload, log, Path.Combine(documents, "Saves"),
+                legacySavePath: Path.Combine(files, "Saves"),
                 probeOutput: File.Exists(Path.Combine(files, "ProbePresentation")) ? Path.Combine(files, "presentation") : null,
                 traceTouches: File.Exists(Path.Combine(files, "ProbeTouch")),
                 readAccelerometer: accelerometer is { } motion ? motion.Read : null, readSafeArea: ReadSafeArea,
                 enhancedContent: upgrades.BuildContentOverrides(), enableEmulatedTouch: emulatedTouch,
-                enhancedSongPaths: upgrades.ImportedSongs.Select(song => song.Path)
-#if ILOMILO_QUEST
-                , adaptEngine: Quest.QuestOverlayAssembly.Adapt
-#endif
-                );
+                enhancedSongPaths: upgrades.ImportedSongs.Select(song => song.Path), frameRate: frameRate);
             Android.Util.Log.Info("PortAndroidPlayer", "Created the game session.");
             session.Record($"Android source: {prepared.Source}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}.");
             foreach (var diagnostic in upgrades.Diagnostics)
@@ -383,6 +392,12 @@ public class MainActivity : AndroidGameActivity
             };
 #if ILOMILO_QUEST
             questPresentation = new Quest.QuestPresentation(this, session);
+#else
+            var pacer = new MobileFramePacer();
+            session.AllowMobileDraw = () => pacer.Wait(frameRate.Limit);
+            void ApplyDisplayRate() => RequestPhoneRefreshRate(view, frameRate.Limit);
+            frameRate.Changed += _ => view.Post(ApplyDisplayRate);
+            view.Holder?.AddCallback(new PhoneFrameRateSurface(ApplyDisplayRate));
 #endif
             SetGameFullscreen(true);
             container.AddView(view, 0, new FrameLayout.LayoutParams(
@@ -406,6 +421,33 @@ public class MainActivity : AndroidGameActivity
             ReportStartupError(error, log);
         }
     }
+
+#if !ILOMILO_QUEST
+    private void RequestPhoneRefreshRate(View view, int limit)
+    {
+        if (view.Display?.GetSupportedModes() is not { Length: > 0 } modes)
+            return;
+        var highest = modes.Max(mode => mode.RefreshRate);
+        var requested = limit == 0 ? highest : Math.Min(limit, highest);
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            if (view is SurfaceView { Holder.Surface: { IsValid: true } surface })
+                surface.SetFrameRate(requested, (int)SurfaceFrameRateCompatibility.Default);
+        }
+        else if (Window is { Attributes: { } attributes } window)
+        {
+            attributes.PreferredRefreshRate = requested;
+            window.Attributes = attributes;
+        }
+    }
+
+    private sealed class PhoneFrameRateSurface(Action apply) : Java.Lang.Object, ISurfaceHolderCallback
+    {
+        public void SurfaceCreated(ISurfaceHolder holder) => apply();
+        public void SurfaceChanged(ISurfaceHolder holder, Android.Graphics.Format format, int width, int height) { }
+        public void SurfaceDestroyed(ISurfaceHolder holder) { }
+    }
+#endif
 
     private void ReportStartupError(Exception error, string log)
     {
@@ -552,7 +594,7 @@ public class MainActivity : AndroidGameActivity
         if (active)
         {
             session.DispatchLifecycle(LifecycleEvent.Activate);
-            session.Game.ResetElapsedTime();
+            session.ResetElapsedTime();
             music ??= new AndroidMusic(this, session);
             music.SetActive(true);
             accelerometer?.SetActive(true);
@@ -677,8 +719,8 @@ public class MainActivity : AndroidGameActivity
 #if ILOMILO_QUEST
     protected override void OnPause()
     {
-        questPresentation?.Suspend();
         base.OnPause();
+        questPresentation?.Suspend();
     }
 #endif
 }

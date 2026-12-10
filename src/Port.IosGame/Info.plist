@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
   <key>CFBundleDisplayName</key><string>ilomilo</string>
   <key>CFBundleName</key><string>ilomilo</string>
+  <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>NSMotionUsageDescription</key><string>Tilt your device to gently move the in-game camera.</string>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>

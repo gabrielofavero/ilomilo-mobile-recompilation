@@ -90,7 +90,7 @@ try {
     Pop-Location
 }
 
-$apk = Join-Path $project 'bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest.apk'
+$apk = Join-Path $project 'bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest-1.1.0-arm64-v8a.apk'
 $tools = Join-Path $AndroidSdk 'build-tools/36.1.0'
 & (Join-Path $tools 'apksigner.bat') verify --verbose $apk
 if ($LASTEXITCODE) { throw 'The Quest APK did not pass signature verification.' }

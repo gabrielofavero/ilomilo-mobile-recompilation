@@ -22,7 +22,7 @@ dotnet build src/Port.AndroidPlayer -c Debug -r $rid -p:RestoreLockedMode=true "
 
 The SDK resolves the CoreCLR runtime pack for the selected RID. Build 8 used the same runtime through an explicit build option.
 
-Build with `-c Release` to export the signed APK as `ilomilo-1.0.0-arm64-android.apk` or `ilomilo-1.0.0-x64-android.apk` in the SDK output directory for that RID.
+Build with `-c Release` to export the signed APK as `ilomilo-1.1.0-arm64-android.apk` or `ilomilo-1.1.0-x64-android.apk` in the SDK output directory for that RID.
 
 ## First-launch import
 

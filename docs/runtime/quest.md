@@ -26,7 +26,7 @@ The soundtrack follows the game's active song. The Quest host downmixes the impo
 
 ## Build and sideload
 
-Run `./scripts/build-quest.ps1` from PowerShell. It uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned OpenXR loader, cgltf header, and Basis Universal source archive, then exports the signed APK to `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest.apk`. [Android build prerequisites](android-game.md#build-and-stage)
+Run `./scripts/build-quest.ps1` from PowerShell. It uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned OpenXR loader, cgltf header, and Basis Universal source archive, then exports the signed APK to `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest-1.1.0-arm64-v8a.apk`. [Android build prerequisites](android-game.md#build-and-stage)
 
 Sideload the APK to your headset, then open **Library → Unknown Sources → ilomilo**. On first launch, the app opens its setup panel. Import the verified ilomilo v1.2.0.0 XAP with **Choose XAP** and **Begin Import**. The setup activity opens the immersive view when preparation finishes. [Meta sideloading guide](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/)
 
@@ -129,3 +129,9 @@ Version 0.9.3 passed Android v2/v3 signature verification, 16 KiB ZIP alignment,
 The packaged manifest lists all three Quest models and declares passthrough optional. Off-device checks confirmed that the app stays in Full VR when the passthrough extension, color passthrough, or alpha blending is unavailable. Quest 2 gameplay still awaits headset testing.
 
 SHA-256 `c123191975fd2baae75bb908c9decb73325477632233bd89839f7a364f41ca3f`.
+
+## Build 14 validation
+
+Version 1.1.0 uses package code 14. The signed ARM64-v8a APK passed Android v2/v3 signature verification, 16 KiB ZIP alignment, archive integrity, and immersive launcher checks. The package includes the OpenXR renderer, loader, controller model support, and ARM64 WMA decoder. No headset launch was performed for this package.
+
+SHA-256 `fc2023d26e4e47616196a9d7e6e5265cf93de665ffa0134f56ef947a03be438e`. The full package record is `out/builds/android/quest-release-validation.json`.

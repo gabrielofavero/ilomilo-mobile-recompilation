@@ -9,6 +9,65 @@ internal static class Bc1CharacterAtlas
 
     internal sealed record Region(int Left, int Top, int Right, int Bottom);
 
+    // The PC eyes are separate meshes. The phone mesh expects both eyes painted into the diffuse atlas.
+    private static readonly Region[] Eyes = [new(109, 30, 122, 43), new(140, 29, 154, 43)];
+
+    internal static void BlendEyes(ReadOnlySpan<byte> phone, Span<byte> target, int width)
+    {
+        var phoneWidth = width / 2;
+        foreach (var eye in Eyes)
+        {
+            var (left, top, right, bottom) = AtMip(eye, 0);
+            for (var y = top; y < bottom; y++)
+            for (var x = left; x < right; x++)
+            {
+                // Align texel centers at 2x and feather the patch into the donor skin.
+                var sx = (2 * x - 1) / 4;
+                var sy = (2 * y - 1) / 4;
+                var wx = (2 * x - 1) % 4;
+                var wy = (2 * y - 1) % 4;
+                var feather = Math.Min(4, Math.Min(Math.Min(x - left, right - x - 1),
+                    Math.Min(y - top, bottom - y - 1)));
+                var start = (sy * phoneWidth + sx) * 4;
+                var nextRow = start + phoneWidth * 4;
+                var destination = (y * width + x) * 4;
+                for (var c = 0; c < 3; c++)
+                {
+                    var above = phone[start + c] * (4 - wx) + phone[start + 4 + c] * wx;
+                    var below = phone[nextRow + c] * (4 - wx) + phone[nextRow + 4 + c] * wx;
+                    var color = above * (4 - wy) + below * wy;
+                    target[destination + c] = (byte)((color * feather +
+                        target[destination + c] * 16 * (4 - feather) + 32) / 64);
+                }
+            }
+        }
+    }
+
+    internal static void FilterEyeMip(ReadOnlySpan<byte> previous, Span<byte> target, int width, int mip)
+    {
+        foreach (var eye in Eyes)
+        {
+            var (left, top, right, bottom) = AtMip(eye, mip);
+            for (var y = top; y < bottom; y++)
+            for (var x = left; x < right; x++)
+            {
+                var source = (y * 4 * width + x * 2) * 4;
+                var nextRow = source + width * 8;
+                var destination = (y * width + x) * 4;
+                for (var c = 0; c < 3; c++)
+                    target[destination + c] = (byte)((previous[source + c] + previous[source + 4 + c] +
+                        previous[nextRow + c] + previous[nextRow + 4 + c] + 2) / 4);
+            }
+        }
+    }
+
+    private static Region AtMip(Region region, int mip)
+    {
+        var scale = 1 << mip;
+        return new(2 * region.Left / scale, 2 * region.Top / scale,
+            (2 * region.Right + scale - 1) / scale, (2 * region.Bottom + scale - 1) / scale);
+    }
+
     internal static void PreserveFace(ReadOnlySpan<byte> phone, Span<byte> enhanced,
         int width, int mipCount, Region region)
     {

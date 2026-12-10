@@ -9,14 +9,11 @@ internal sealed class QuestCamera
     private readonly FieldInfo scene, renderer, sceneCamera, rendererCamera;
     private readonly FieldInfo view, inverseView, projection, viewProjection, frustum, forward, position;
     private readonly FieldInfo skybox, vignette;
-    private readonly FieldInfo[] worldQueues;
     private readonly Func<int> screen;
     private Snapshot? sceneSnapshot, rendererSnapshot;
     private Snapshot? frozenScene, frozenRenderer;
     private int frozenScreen = int.MinValue;
     private int reportedScreen = int.MinValue;
-    // The title composition sits close to the eye, so the view steps back by this many game units.
-    private const float TitlePullback = 1.5f;
 
     // The verified XAP stores the title/menu scene camera on a.as and the level renderer's
     // camera on a.bm. Change their cached matrices together before the original draw.
@@ -32,10 +29,6 @@ internal sealed class QuestCamera
         // darkening while the level geometry, characters and props keep drawing.
         skybox = Field(renderer.FieldType, "z", typeof(bool).FullName!, isStatic: true);
         vignette = Field(renderer.FieldType, "u", typeof(bool).FullName!, isStatic: true);
-        worldQueues = [
-            Field(renderer.FieldType, "k", "System.Collections.Generic.Queue`1", isStatic: false),
-            Field(renderer.FieldType, "l", "System.Collections.Generic.Queue`1", isStatic: false)
-        ];
         var camera = sceneCamera.FieldType;
         view = Field(camera, "r", typeof(Matrix).FullName!);
         inverseView = Field(camera, "s", typeof(Matrix).FullName!);
@@ -67,10 +60,6 @@ internal sealed class QuestCamera
         var sceneValue = sceneObject is null ? null : sceneCamera.GetValue(sceneObject);
         var rendererValue = rendererObject is null ? null : rendererCamera.GetValue(rendererObject);
         var headset = Matrix.CreateTranslation(-translation) * Matrix.CreateFromQuaternion(Quaternion.Conjugate(orientation));
-        // The title poses its logo and scenery a fixed distance from the camera, so the view steps
-        // back a little to leave the composition further away without moving the flat interface.
-        if (currentScreen == GamePresentation.TitleScreen)
-            headset *= Matrix.CreateTranslation(0, 0, -TitlePullback);
         sceneSnapshot = ApplyCamera(sceneValue, headset, tanX, tanY, ref frozenScene, freeze);
         if (!ReferenceEquals(sceneValue, rendererValue))
             rendererSnapshot = ApplyCamera(rendererValue, headset, tanX, tanY, ref frozenRenderer, freeze);
@@ -107,25 +96,6 @@ internal sealed class QuestCamera
     {
         skybox.SetValue(null, hidden);
         vignette.SetValue(null, hidden);
-    }
-
-    // The title queues its scenery and its logo cutscene together with everything else the
-    // renderer draws. Dropping the queued world for one frame leaves only what the title's own
-    // draw registers, which is the ilomilo lettering and its rotating parts.
-    public bool SuppressWorld()
-    {
-        if (renderer.GetValue(null) is not { } instance)
-            return false;
-        var cleared = false;
-        foreach (var field in worldQueues)
-        {
-            var queue = field.GetValue(instance);
-            if (queue is not System.Collections.ICollection collection || collection.Count == 0)
-                continue;
-            queue.GetType().GetMethod("Clear")!.Invoke(queue, null);
-            cleared = true;
-        }
-        return cleared;
     }
 
     private Snapshot? ApplyCamera(object? camera, Matrix headset, float tanX, float tanY,

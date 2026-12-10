@@ -22,6 +22,7 @@ public class MainActivity : AndroidGameActivity
 #if ILOMILO_QUEST
     private Quest.QuestPresentation? questPresentation;
     private bool ImmersiveQuest => this is Quest.QuestActivity;
+    private bool questEngineStarted;
 #endif
     private const int PickXap = 101;
     private const int PickDonor = 102;
@@ -53,7 +54,12 @@ public class MainActivity : AndroidGameActivity
         var files = FilesDir!.AbsolutePath;
         var documents = GetExternalFilesDir(Android.OS.Environment.DirectoryDocuments)?.AbsolutePath ??
             Path.Combine(files, "Documents");
-        importer = new AndroidImport(Assets!, files, documents);
+        importer = new AndroidImport(Assets!, files, documents
+#if ILOMILO_QUEST
+            // The immersive activity cannot show an Android upgrade dialog before OpenXR starts.
+            , importPendingUpgrades: ImmersiveQuest
+#endif
+            );
         pickerRequest = state?.GetInt(nameof(pickerRequest)) ?? 0;
         if (pickerRequest == 0)
         {
@@ -336,6 +342,9 @@ public class MainActivity : AndroidGameActivity
                 GetSystemService(SensorService) is SensorManager sensors &&
                 sensors.GetDefaultSensor(SensorType.Accelerometer) is { } sensor)
                 accelerometer = new(sensors, sensor);
+#if ILOMILO_QUEST
+            questEngineStarted = true;
+#endif
             session = new(prepared.Payload, log, Path.Combine(files, "Saves"),
                 probeOutput: File.Exists(Path.Combine(files, "ProbePresentation")) ? Path.Combine(files, "presentation") : null,
                 traceTouches: File.Exists(Path.Combine(files, "ProbeTouch")),
@@ -416,6 +425,14 @@ public class MainActivity : AndroidGameActivity
         SetGameFullscreen(false);
         RequestedOrientation = ScreenOrientation.User;
         LogStartupError(error, log);
+#if ILOMILO_QUEST
+        if (ImmersiveQuest)
+        {
+            // An immersive window cannot show the Android retry panel before OpenXR starts.
+            Finish();
+            return;
+        }
+#endif
         ShowStatus("ilomilo could not start. See game.log in the app’s storage.", ("Retry", () => _ = PrepareGame()));
     }
 
@@ -634,7 +651,7 @@ public class MainActivity : AndroidGameActivity
     {
         var closingPanel = IsFinishing;
 #if ILOMILO_QUEST
-        closingPanel &= session is not null;
+        closingPanel &= questEngineStarted;
         questPresentation?.Dispose();
         questPresentation = null;
 #endif

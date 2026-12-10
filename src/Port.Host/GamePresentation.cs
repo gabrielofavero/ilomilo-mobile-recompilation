@@ -1,5 +1,7 @@
-#if IOS
+#if IOS || ILOMILO_QUEST
 using System.Reflection;
+#endif
+#if IOS
 using OpenGLES;
 #endif
 using Microsoft.Xna.Framework;
@@ -43,6 +45,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private bool drawingSplash;
     private TimeSpan? originalFrameTime;
     private bool refreshSurface;
+    private int requestedSamples;
 #if ILOMILO_QUEST
     private readonly Stack<UiBinding> uiBindings = new();
     private RenderTarget2D? menuLayer, hiddenUiLayer, activeUiLayer;
@@ -102,6 +105,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         previousTargets = device.GetRenderTargets();
         var width = display.Width;
         var height = display.Height;
+        var samples = 0;
 #if ILOMILO_QUEST
         usedMenu = false;
         immersiveScreen = currentScreen ?? 0;
@@ -112,6 +116,9 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         {
             width = sceneSize.X;
             height = sceneSize.Y;
+#if ANDROID
+            samples = 2;
+#endif
         }
         if (refreshSurface || ((menuLayer ?? hiddenUiLayer) is { } ui &&
             (ui.GraphicsDevice != device || ui.Width != display.Width || ui.Height != display.Height)))
@@ -124,8 +131,9 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         if (scaleToDisplay && layoutChanged)
             log($"Viewport {display.Width}x{display.Height}, safe area {safe}, game surface {width}x{height}.");
         renderScale = new Vector2(width / (float)canvas.Width, height / (float)canvas.Height);
-        if (refreshSurface || target is null || target.GraphicsDevice != device ||
-            target.Width != width || target.Height != height)
+        var recreate = refreshSurface || target is null || target.GraphicsDevice != device ||
+            target.Width != width || target.Height != height || requestedSamples != samples;
+        if (recreate)
         {
             target?.Dispose();
             if (refreshSurface || presenter?.GraphicsDevice != device)
@@ -134,15 +142,29 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
                 presenter = null;
             }
             // The hidden-character pass tests the stencil written by visible character geometry.
+            requestedSamples = samples;
 #if IOS
             EnablePackedDepthStencil(device);
 #endif
+#if ILOMILO_QUEST && ANDROID
+            if (samples != 0 && !EnableAndroidSceneMsaa(samples))
+                samples = 0;
+#endif
             target = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color,
-                DepthFormat.Depth24Stencil8, 0, RenderTargetUsage.PreserveContents);
+                DepthFormat.Depth24Stencil8, samples, RenderTargetUsage.PreserveContents);
             refreshSurface = false;
         }
         presenter ??= new SpriteBatch(device);
         device.SetRenderTarget(target);
+#if ILOMILO_QUEST && ANDROID
+        if (recreate && BeginImmersiveDraw is not null)
+        {
+            var actualSamples = Math.Max(1, ReadGlInteger(Android.Opengl.GLES20.GlSamples));
+            var message = $"Quest scene framebuffer {width}x{height}, {actualSamples} sample(s) per pixel.";
+            log(message);
+            Android.Util.Log.Info("IlomiloQuest", message);
+        }
+#endif
 #if ILOMILO_QUEST
         // Mixed reality needs the untouched scene alpha so passthrough can show behind the level.
         var clear = ClearOptions.DepthBuffer | ClearOptions.Stencil |
@@ -152,6 +174,47 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 #endif
         device.Clear(clear, Color.Transparent, 1f, 0);
     }
+
+#if ILOMILO_QUEST && ANDROID
+    [ThreadStatic]
+    private static int[]? drawBuffers;
+
+    private static bool EnableAndroidSceneMsaa(int samples)
+    {
+        if (ReadGlInteger(Android.Opengl.GLES30.GlMaxSamples) < samples)
+            return false;
+
+        const BindingFlags fields = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var gl = typeof(GraphicsDevice).Assembly.GetType("MonoGame.OpenGL.GL");
+        var drawBuffer = gl?.GetField("DrawBuffer", fields);
+        if (drawBuffer is null || gl!.GetField("ReadBuffer", fields)?.GetValue(null) is null ||
+            gl.GetField("BlitFramebuffer", fields)?.GetValue(null) is null ||
+            gl.GetField("RenderbufferStorageMultisample", fields)?.GetValue(null) is null)
+            return false;
+
+        // MonoGame's resolve uses desktop glDrawBuffer. GLES selects the same attachment with glDrawBuffers.
+        var mode = drawBuffer.FieldType.GetMethod("Invoke")!.GetParameters()[0].ParameterType;
+        if (!mode.IsEnum || Enum.GetUnderlyingType(mode) != typeof(int))
+            return false;
+        var select = typeof(GamePresentation).GetMethod(nameof(SelectAndroidDrawBuffer), fields)!.MakeGenericMethod(mode);
+        drawBuffer.SetValue(null, select.CreateDelegate(drawBuffer.FieldType));
+        return true;
+    }
+
+    private static void SelectAndroidDrawBuffer<T>(T mode) where T : struct, Enum
+    {
+        var buffers = drawBuffers ??= new int[1];
+        buffers[0] = System.Runtime.CompilerServices.Unsafe.As<T, int>(ref mode);
+        Android.Opengl.GLES30.GlDrawBuffers(1, buffers, 0);
+    }
+
+    private static int ReadGlInteger(int name)
+    {
+        var value = new int[1];
+        Android.Opengl.GLES20.GlGetIntegerv(name, value, 0);
+        return value[0];
+    }
+#endif
 
 #if IOS
     private static void EnablePackedDepthStencil(GraphicsDevice device)

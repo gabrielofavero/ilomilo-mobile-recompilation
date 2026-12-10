@@ -7,6 +7,8 @@ namespace Port.AndroidPlayer.Quest;
 
 internal static class QuestOverlayAssembly
 {
+    private const float TitleDistance = 9f;
+
     // The source is the already verified, prepared engine. Keep its receipt and satellites
     // intact so a Build 3 installation can open the same import and saves.
     public static string Adapt(string source)
@@ -37,6 +39,33 @@ internal static class QuestOverlayAssembly
             clear.OpCode = OpCodes.Call;
             clear.Operand = Hook(nameof(FrameworkCompatibility.ClearOriginalScene));
         }
+        // The Quest compositor fades the last splash in place with the title scene.
+        var titleLegal = Calls(draw, "a.bw", "a", 0, expected: 1)[0];
+        var titleSpritesEnd = ends.First(instruction => instruction.Offset > titleLegal.Offset);
+        var loadTitleBatch = titleSpritesEnd.Previous;
+        if (loadTitleBatch.OpCode != OpCodes.Ldsfld ||
+            loadTitleBatch.Operand is not FieldReference { FieldType.FullName: "Microsoft.Xna.Framework.Graphics.SpriteBatch" })
+            throw new InvalidDataException("The Quest overlay cannot find the end of the title sprite batch.");
+        processor.InsertAfter(titleLegal, processor.Create(OpCodes.Br, loadTitleBatch));
+
+        // This method draws the scenery immediately, before the logo and its props are queued.
+        var backdrop = RequireMethod("a.as", "a", "a.av&", "System.Single");
+        var backdropStart = Calls(backdrop, "a.bm", "b", 1, expected: 2)[^1].Next;
+        var backdropProcessor = backdrop.Body.GetILProcessor();
+        backdropProcessor.InsertBefore(backdropStart,
+            backdropProcessor.Create(OpCodes.Call, Hook(nameof(FrameworkCompatibility.HideOriginalTitleBackdrop))));
+        backdropProcessor.InsertBefore(backdropStart, backdropProcessor.Create(OpCodes.Brfalse, backdropStart));
+        backdropProcessor.InsertBefore(backdropStart, backdropProcessor.Create(OpCodes.Ret));
+
+        // The title update places both the animated logo and its props relative to this distance.
+        var titleUpdate = RequireMethod("a.bw", "c");
+        var titleForward = Calls(titleUpdate, "a.an", "w", 0, expected: 1)[0];
+        var distance = titleForward.Next;
+        if (distance.OpCode != OpCodes.Ldc_R4 || (float)distance.Operand != 5f ||
+            distance.Next.Operand is not MethodReference { Name: "op_Multiply", DeclaringType.FullName: "Microsoft.Xna.Framework.Vector3" })
+            throw new InvalidDataException("The Quest overlay cannot find the original title placement.");
+        distance.Operand = TitleDistance;
+
         for (var i = 0; i < begins.Length; i++)
         {
             BeforeCall(draw, processor, begins[i], beginScreen);

@@ -31,9 +31,9 @@
     <AndroidManifest>Quest/AndroidManifest.xml</AndroidManifest>
     <ApplicationId>org.ilomilo.mobile.quest</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
-    <ApplicationVersion>9</ApplicationVersion>
-    <ApplicationDisplayVersion>0.8.0</ApplicationDisplayVersion>
-    <IlomiloAndroidApkName>ilomilo-quest-poc</IlomiloAndroidApkName>
+    <ApplicationVersion>13</ApplicationVersion>
+    <ApplicationDisplayVersion>0.9.3</ApplicationDisplayVersion>
+    <IlomiloAndroidApkName>ilomilo-quest</IlomiloAndroidApkName>
     <IlomiloQuestNativeDir>$(MSBuildProjectDirectory)/../../out/android-quest/arm64-v8a</IlomiloQuestNativeDir>
   </PropertyGroup>
   <ItemGroup Condition="'$(IlomiloQuest)' != 'true'">
@@ -48,11 +48,13 @@
   </ItemGroup>
   <Target Name="RequireIlomiloQuestNative" BeforeTargets="PrepareForBuild"
           Condition="'$(IlomiloQuest)' == 'true' And '$(DesignTimeBuild)' != 'true'">
-    <Error Condition="'$(RuntimeIdentifier)' != 'android-arm64'" Text="The Quest proof of concept requires android-arm64." />
+    <Error Condition="'$(RuntimeIdentifier)' != 'android-arm64'" Text="The Quest port requires android-arm64." />
     <Error Condition="!Exists('$(IlomiloQuestNativeDir)/libIlomiloQuest.so') Or !Exists('$(IlomiloQuestNativeDir)/libopenxr_loader.so')"
            Text="Run scripts/build-quest.ps1 to compile the ARM64 OpenXR backend." />
   </Target>
   <ItemGroup>
+    <AndroidResource Include="../Port.AndroidGame/Resources/**/ic_launcher*"
+                     Link="Resources/%(RecursiveDir)%(Filename)%(Extension)" />
     <ProjectReference Include="../Port.AndroidBridge/Port.AndroidBridge.csproj" AdditionalProperties="Configuration=Release" />
     <ProjectReference Include="../Port.Prepare/Port.Prepare.csproj" />
     <AndroidAsset Include="../../config/supported-versions.json" Link="Preparation/supported-versions.json" />

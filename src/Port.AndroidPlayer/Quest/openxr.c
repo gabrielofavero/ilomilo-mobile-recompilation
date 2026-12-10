@@ -42,8 +42,7 @@ typedef struct {
     XrPosef menu;
     uint32_t menu_texture, white_background;
     float width, height, crop[4];
-    // 0 keeps the world opaque, 1 blends the scene alpha, 2 keeps only the floating UI and
-    // 3 draws the scene as a floating screen.
+    // 0 keeps the world opaque, 1 blends the scene alpha, 2 keeps only the floating UI.
     uint32_t background;
     // Scene opacity, used to fade the world in after a splash screen.
     float fade;
@@ -75,12 +74,10 @@ typedef struct {
     PFN_xrDestroyPassthroughLayerFB passthrough_layer_destroy;
     PFN_xrPassthroughLayerPauseFB passthrough_layer_pause;
     PFN_xrPassthroughLayerResumeFB passthrough_layer_resume;
-    // The requested mode is applied at a frame boundary; -1 means no change is pending.
-    int32_t passthrough_request;
-    bool passthrough_supported, passthrough_active, alpha_blend_supported;
+    bool passthrough_supported, passthrough_requested, passthrough_active, alpha_blend_supported;
     GLuint framebuffer, program, vao, vertices;
     GLint eye_rotation, eye_position, fov, center_rotation, center_fov, overlay, scene_alpha, scene_fade;
-    GLint object_rotation, object_position, shift, scale, tint, ui_crop, model_color, model_style;
+    GLint object_rotation, object_position, shift, scale, ray_opacity, ui_crop, model_color, model_style;
 } Quest;
 
 typedef struct {
@@ -147,7 +144,16 @@ static bool create_renderer(Quest *quest)
         "void main() {\n"
         "  uv = aUv;\n"
         "  if (overlay == 0) { gl_Position = vec4(aPosition.xy, 0.0, 1.0); return; }\n"
-        "  vec3 p = rotate(objectRotation, aPosition*scale+shift) + objectPosition - eyePosition;\n"
+        "  vec3 p;\n"
+        "  if (overlay == 1) {\n"
+        "    vec3 origin = objectPosition - eyePosition;\n"
+        "    vec3 direction = rotate(objectRotation, vec3(0,0,-1));\n"
+        "    vec3 side = cross(direction, origin);\n"
+        "    side = length(side) > 0.00001 ? normalize(side) : rotate(objectRotation, vec3(1,0,0));\n"
+        "    p = origin - direction * (aPosition.y*scale.z+shift.z) + side*aPosition.x*scale.x;\n"
+        "  } else {\n"
+        "    p = rotate(objectRotation, aPosition*scale+shift) + objectPosition - eyePosition;\n"
+        "  }\n"
         "  p = rotate(vec4(-eyeRotation.xyz, eyeRotation.w), p);\n"
         "  gl_Position = vec4((2.0*p.x+(fov.y+fov.x)*p.z)/(fov.y-fov.x),\n"
         "                     (2.0*p.y+(fov.w+fov.z)*p.z)/(fov.w-fov.z), -p.z-0.02, -p.z);\n"
@@ -164,25 +170,27 @@ static bool create_renderer(Quest *quest)
         "uniform vec4 uiCrop;\n"
         "uniform vec4 modelColor;\n"
         "uniform vec2 modelStyle;\n"
-        "uniform vec3 tint;\n"
+        "uniform float rayOpacity;\n"
         "uniform sampler2D image;\n"
         "in vec2 uv;\n"
         "out vec4 color;\n"
         "vec3 rotate(vec4 q, vec3 p) { return p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w*p); }\n"
         "vec3 linearize(vec3 v) { return mix(v/12.92, pow((v+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), v)); }\n"
         "void main() {\n"
-        "  vec3 rgb;\n"
+        "  if (overlay == 1 || overlay == 4) {\n"
+        "    vec2 centered = uv * 2.0 - 1.0;\n"
+        "    float alpha = overlay == 1\n"
+        "      ? (1.0 - smoothstep(0.25, 1.0, abs(centered.x))) * smoothstep(0.0, 0.08, uv.y)\n"
+        "      : 1.0 - smoothstep(0.65, 1.0, length(centered));\n"
+        "    color = vec4(alpha * rayOpacity);\n"
+        "    return;\n"
+        "  }\n"
         "  if (overlay == 2) {\n"
         "    vec4 pixel = texture(image, uiCrop.xy + uv * uiCrop.zw);\n"
         "    if (pixel.a <= 0.0) discard;\n"
-        "    color = vec4(linearize(clamp(pixel.rgb / pixel.a, 0.0, 1.0)) * pixel.a, pixel.a);\n"
+        "    color = vec4(linearize(clamp(pixel.rgb / pixel.a, 0.0, 1.0)) * pixel.a, pixel.a) * sceneFade;\n"
         "    return;\n"
         "  }\n"
-        "  if (overlay == 5) {\n"
-        "    color = vec4(linearize(texture(image, uv).rgb), 1.0);\n"
-        "    return;\n"
-        "  }\n"
-
         "  if (overlay == 3) {\n"
         "    vec4 pixel = modelColor * (modelStyle.x > 0.5 ? texture(image, uv) : vec4(1.0));\n"
         "    if (modelStyle.y >= 0.0 && pixel.a < modelStyle.y) discard;\n"
@@ -190,23 +198,14 @@ static bool create_renderer(Quest *quest)
         "    color = vec4(pixel.rgb * alpha, alpha);\n"
         "    return;\n"
         "  }\n"
-        "  if (overlay == 1) rgb = tint * uv.x;\n"
-        "  else {\n"
-        "    vec3 ray = vec3(mix(fov.x, fov.y, uv.x), mix(fov.w, fov.z, uv.y), -1.0);\n"
-        "    ray = rotate(centerRotation, rotate(eyeRotation, ray));\n"
-        "    vec2 tc = vec2(0.5) + ray.xy * vec2(0.5, -0.5) / (-ray.z * centerFov);\n"
-        "    vec4 pixel = texture(image, clamp(tc, 0.0, 1.0));\n"
-        "    if (sceneAlpha == 1) {\n"
-        "      color = vec4(linearize(pixel.rgb) * pixel.a, pixel.a);\n"
-        "      return;\n"
-        "    }\n"
-        "    if (sceneFade < 1.0) {\n"
-        "      color = vec4(linearize(pixel.rgb) * sceneFade, sceneFade);\n"
-        "      return;\n"
-        "    }\n"
-        "    rgb = pixel.rgb;\n"
-        "  }\n"
-        "  color = vec4(linearize(rgb), 1.0);\n"
+        "  vec3 ray = vec3(mix(fov.x, fov.y, uv.x), mix(fov.w, fov.z, uv.y), -1.0);\n"
+        "  ray = rotate(centerRotation, rotate(eyeRotation, ray));\n"
+        "  vec2 tc = vec2(0.5) + ray.xy * vec2(0.5, -0.5) / (-ray.z * centerFov);\n"
+        "  vec4 pixel = texture(image, clamp(tc, 0.0, 1.0));\n"
+        "  float alpha = sceneAlpha == 1 ? pixel.a : 1.0;\n"
+        // The multisample resolve averages covered geometry with transparent black.
+        "  vec3 rgb = clamp(pixel.rgb / max(alpha, 1.0 / 255.0), 0.0, 1.0);\n"
+        "  color = mix(vec4(1.0), vec4(linearize(rgb) * alpha, alpha), sceneFade);\n"
         "}\n";
     GLuint vertex = compile_shader(GL_VERTEX_SHADER, vertex_source);
     GLuint fragment = compile_shader(GL_FRAGMENT_SHADER, fragment_source);
@@ -238,7 +237,7 @@ static bool create_renderer(Quest *quest)
     quest->object_position = glGetUniformLocation(quest->program, "objectPosition");
     quest->shift = glGetUniformLocation(quest->program, "shift");
     quest->scale = glGetUniformLocation(quest->program, "scale");
-    quest->tint = glGetUniformLocation(quest->program, "tint");
+    quest->ray_opacity = glGetUniformLocation(quest->program, "rayOpacity");
     quest->ui_crop = glGetUniformLocation(quest->program, "uiCrop");
     quest->model_color = glGetUniformLocation(quest->program, "modelColor");
     quest->model_style = glGetUniformLocation(quest->program, "modelStyle");
@@ -247,23 +246,6 @@ static bool create_renderer(Quest *quest)
         -1,-1,0,0,1,  1,-1,0,1,1,  1,1,0,1,0,
         -1,-1,0,0,1,  1,1,0,1,0,  -1,1,0,0,0
     };
-    const float corners[8][3] = {
-        {-0.5f,-0.5f,-0.5f}, {0.5f,-0.5f,-0.5f}, {0.5f,0.5f,-0.5f}, {-0.5f,0.5f,-0.5f},
-        {-0.5f,-0.5f, 0.5f}, {0.5f,-0.5f, 0.5f}, {0.5f,0.5f, 0.5f}, {-0.5f,0.5f, 0.5f}
-    };
-    const int faces[6][4] = {{0,1,2,3}, {4,7,6,5}, {0,3,7,4}, {1,5,6,2}, {0,4,5,1}, {3,2,6,7}};
-    const int triangle[] = {0,1,2,0,2,3};
-    const float light[] = {0.85f, 0.68f, 0.78f, 0.92f, 0.62f, 1.0f};
-    float geometry[(6+36)*5];
-    memcpy(geometry, quad, sizeof quad);
-    for (int side = 0; side < 6; side++)
-        for (int i = 0; i < 6; i++) {
-            float *v = geometry + (6+side*6+i)*5;
-            memcpy(v, corners[faces[side][triangle[i]]], 3*sizeof *v);
-            v[3] = light[side];
-            v[4] = 0;
-        }
-
     glGenFramebuffers(1, &quest->framebuffer);
     for (int i = 0; i < EYE_COUNT; i++) {
         Eye *eye = &quest->eyes[i];
@@ -275,7 +257,7 @@ static bool create_renderer(Quest *quest)
     glBindVertexArray(quest->vao);
     glGenBuffers(1, &quest->vertices);
     glBindBuffer(GL_ARRAY_BUFFER, quest->vertices);
-    glBufferData(GL_ARRAY_BUFFER, sizeof geometry, geometry, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), NULL);
@@ -434,28 +416,26 @@ static void create_passthrough(Quest *quest)
 
 // The runtime keeps a layer resumed or paused until the next state change, so the requested
 // mode is applied between frames instead of in the middle of the game's draw.
-static bool apply_passthrough(Quest *quest)
+static void apply_passthrough(Quest *quest)
 {
-    if (quest->passthrough_request < 0)
-        return true;
-    const bool enabled = quest->passthrough_request != 0;
-    quest->passthrough_request = -1;
+    const bool enabled = quest->passthrough_requested;
     if (enabled == quest->passthrough_active)
-        return true;
+        return;
     const XrResult result = enabled ? quest->passthrough_layer_resume(quest->passthrough_layer)
         : quest->passthrough_layer_pause(quest->passthrough_layer);
-    if (!xr_ok(result, enabled ? "xrPassthroughLayerResumeFB" : "xrPassthroughLayerPauseFB"))
-        return false;
+    if (!xr_ok(result, enabled ? "xrPassthroughLayerResumeFB" : "xrPassthroughLayerPauseFB")) {
+        quest->passthrough_requested = quest->passthrough_active;
+        return;
+    }
     quest->passthrough_active = enabled;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Passthrough layer %s", enabled ? "resumed" : "paused");
-    return true;
 }
 
 __attribute__((visibility("default"))) int quest_set_passthrough(Quest *quest, int enabled)
 {
     if (!quest || !quest->passthrough_supported || !quest->passthrough_layer)
         return 0;
-    quest->passthrough_request = enabled ? 1 : 0;
+    quest->passthrough_requested = enabled != 0;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Passthrough %s requested", enabled ? "resume" : "pause");
     return 1;
 }
@@ -623,7 +603,6 @@ __attribute__((visibility("default"))) Quest *quest_create(JNIEnv *env, jobject 
     Quest *quest = calloc(1, sizeof *quest);
     if (!quest)
         return NULL;
-    quest->passthrough_request = -1;
     XrSystemId system;
     bool ok = create_instance(quest, env, activity, &system) &&
         create_context(quest, game) && create_session(quest, system) &&
@@ -722,8 +701,7 @@ __attribute__((visibility("default"))) int quest_begin(Quest *quest, SceneFrame 
         return -1;
     if (!quest->running)
         return 0;
-    if (!apply_passthrough(quest))
-        return -1;
+    apply_passthrough(quest);
     XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState frame = {.type = XR_TYPE_FRAME_STATE};
     XrFrameBeginInfo begin = {.type = XR_TYPE_FRAME_BEGIN_INFO};
@@ -806,20 +784,8 @@ static void place_object(Quest *quest, XrPosef pose, XrVector3f offset, XrVector
     glUniform3f(quest->scale, size.x, size.y, size.z);
 }
 
-static void box(Quest *quest, XrPosef pose, XrVector3f offset, XrVector3f size, XrVector3f color)
+static void draw_controller(Quest *quest, const QuestHand *hand, int side)
 {
-    place_object(quest, pose, offset, size);
-    glUniform3f(quest->tint, color.x, color.y, color.z);
-    glDrawArrays(GL_TRIANGLES, 6, 36);
-}
-
-static void draw_hand(Quest *quest, const QuestHand *hand, float distance, int side)
-{
-    const XrVector3f shell = {0.79f, 0.82f, 0.86f};
-    const XrVector3f dark = {0.16f, 0.20f, 0.24f};
-    XrVector3f accent = side ? (XrVector3f){1.0f, 0.68f, 0.30f} : (XrVector3f){0.30f, 0.81f, 1.0f};
-    if (hand->trigger >= 0.55f)
-        accent = (XrVector3f){1.0f, 0.95f, 0.58f};
     const QuestControllerModel *model = &quest->models.controllers[side];
     if (hand->grip_valid && model->count) {
         glUniform1i(quest->overlay, 3);
@@ -827,20 +793,24 @@ static void draw_hand(Quest *quest, const QuestHand *hand, float distance, int s
         quest_model_draw(model, quest->model_color, quest->model_style);
         glBindVertexArray(quest->vao);
     }
+}
+
+static void draw_pointer(Quest *quest, const QuestHand *hand, float distance)
+{
+    if (!hand->aim_valid || distance <= 0.08f)
+        return;
+    const bool pressed = hand->trigger >= 0.55f;
+    const float start = 0.05f;
     glUniform1i(quest->overlay, 1);
-    if (hand->grip_valid && !model->count) {
-        box(quest, hand->grip, (XrVector3f){0, -0.031f, 0.022f}, (XrVector3f){0.032f, 0.084f, 0.035f}, shell);
-        box(quest, hand->grip, (XrVector3f){0, 0.017f, -0.003f}, (XrVector3f){0.052f, 0.037f, 0.059f}, shell);
-        box(quest, hand->grip, (XrVector3f){0, 0.039f, -0.001f}, (XrVector3f){0.044f, 0.006f, 0.049f}, dark);
-        box(quest, hand->grip, (XrVector3f){0, 0.005f, -0.034f}, (XrVector3f){0.018f, 0.018f, 0.010f}, accent);
-    }
-    if (hand->aim_valid && distance > 0.08f) {
-        const float length = distance - 0.05f;
-        box(quest, hand->aim, (XrVector3f){0, 0, -0.05f - length * 0.5f},
-            (XrVector3f){0.0024f, 0.0024f, length}, accent);
-        if (distance < 5.9f)
-            box(quest, hand->aim, (XrVector3f){0, 0, -distance},
-                (XrVector3f){0.010f, 0.010f, 0.010f}, accent);
+    glUniform1f(quest->ray_opacity, pressed ? 0.65f : 0.38f);
+    place_object(quest, hand->aim, (XrVector3f){0, 0, -(distance + start) * 0.5f},
+        (XrVector3f){0.0015f, 0, (distance - start) * 0.5f});
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (distance < 5.9f) {
+        glUniform1i(quest->overlay, 4);
+        glUniform1f(quest->ray_opacity, pressed ? 0.9f : 0.65f);
+        place_object(quest, hand->aim, (XrVector3f){0, 0, -distance}, (XrVector3f){0.0045f, 0.0045f, 1});
+        glDrawArrays(GL_TRIANGLES, 0, 6);
     }
 }
 
@@ -887,45 +857,18 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
         glUniform2f(quest->center_fov, quest->frame.tan_x, quest->frame.tan_y);
         glBindVertexArray(quest->vao);
         glDisable(GL_DEPTH_TEST);
-        uint32_t background = ui->background;
-        // A screen without an interface to show keeps the scene rather than empty passthrough.
-        if (background == 2 && !ui->menu_texture)
-            background = 1;
-        const float fade = ui->fade;
-        glUniform1f(quest->scene_fade, fade);
-        if (ui->white_background || (!background && fade < 1.0f)) {
-            // The splash keeps a white surround, and the frame after it fades the world in.
-            glClearColor(1, 1, 1, 1);
+        if (ui->white_background || ui->background == 2) {
+            const float surround = ui->white_background ? 1.0f : 0.0f;
+            glClearColor(surround, surround, surround, surround);
             glClear(GL_COLOR_BUFFER_BIT);
-            if (!ui->white_background) {
-                glBindTexture(GL_TEXTURE_2D, texture);
-                glUniform1i(quest->overlay, 0);
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-                glDrawArrays(GL_TRIANGLES, 0, 6);
-                glDisable(GL_BLEND);
-            }
         } else {
-            if (background) {
-                glClearColor(0, 0, 0, 0);
-                glClear(GL_COLOR_BUFFER_BIT);
-            }
-            // Menu screens keep only their floating UI, so the world quad is skipped entirely.
-            if (background < 2) {
-                glBindTexture(GL_TEXTURE_2D, texture);
-                glUniform1i(quest->overlay, 0);
-                glUniform1i(quest->scene_alpha, background == 1 ? 1 : 0);
-                if (background) {
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-                }
-                glDrawArrays(GL_TRIANGLES, 0, 6);
-                glUniform1i(quest->scene_alpha, 0);
-                if (background)
-                    glDisable(GL_BLEND);
-            }
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glUniform1i(quest->overlay, 0);
+            glUniform1i(quest->scene_alpha, ui->background == 1);
+            glUniform1f(quest->scene_fade, ui->fade);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
         }
-        glUniform1f(quest->scene_fade, 1.0f);
+        glUniform1f(quest->scene_fade, ui->fade < 1.0f ? 1.0f - ui->fade : 1.0f);
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glUniform1i(quest->overlay, 2);
@@ -934,7 +877,13 @@ static bool render_eye(Quest *quest, int eye_number, GLuint texture, const Quest
         glDisable(GL_BLEND);
         glEnable(GL_DEPTH_TEST);
         for (int i = 0; i < QUEST_HANDS; i++)
-            draw_hand(quest, &quest->frame.hands[i], ray_lengths[i], i);
+            draw_controller(quest, &quest->frame.hands[i], i);
+        glEnable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        for (int i = 0; i < QUEST_HANDS; i++)
+            draw_pointer(quest, &quest->frame.hands[i], ray_lengths[i]);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
         glFlush();
     }
     return XR_CHECK(xrReleaseSwapchainImage(eye->handle, &release)) && complete;

@@ -21,6 +21,7 @@ typedef struct {
     PFN_xrLoadRenderModelFB load;
     XrPath paths[QUEST_HANDS];
     bool found[QUEST_HANDS];
+    const char *last_failure[QUEST_HANDS];
     QuestControllerModel controllers[QUEST_HANDS];
     XrTime next_check;
     XrRenderModelFlagsFB capabilities;

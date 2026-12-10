@@ -12,4 +12,4 @@ The shared `Port.Content` source supplies exact content lookup and original read
 
 Projects that expose MonoGame types must compile against the destination platform's framework package. Framework-independent preparation and analysis stay separate from platform hosts. Original game source is not a project input.
 
-The Quest proof of concept builds as an ARM64 variant of `Port.AndroidPlayer`. Its OpenXR compositor code and positional soundtrack stream live in `Port.AndroidPlayer/Quest`. [Quest proof of concept](../docs/runtime/quest-poc.md)
+The Meta Quest port builds as an ARM64 variant of `Port.AndroidPlayer`. Its OpenXR compositor code and positional soundtrack stream live in `Port.AndroidPlayer/Quest`. [Meta Quest port](../docs/runtime/quest.md)

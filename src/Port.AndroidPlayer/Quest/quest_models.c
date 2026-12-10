@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CGLTF_IMPLEMENTATION
 #include "cgltf-v1.15.h"
@@ -206,6 +207,15 @@ static void find_controllers(QuestModels *models, XrSession session)
     free(paths);
 }
 
+static void log_failure(QuestModels *models, int hand, const char *step, XrResult result)
+{
+    if (models->last_failure[hand] && !strcmp(models->last_failure[hand], step))
+        return;
+    models->last_failure[hand] = step;
+    __android_log_print(ANDROID_LOG_WARN, TAG, "%s controller model: %s (%d)",
+        hand ? "Right" : "Left", step, result);
+}
+
 void quest_models_update(QuestModels *models, XrSession session, XrTime time, const QuestHand hands[QUEST_HANDS])
 {
     if (!models->load || time < models->next_check)
@@ -214,33 +224,50 @@ void quest_models_update(QuestModels *models, XrSession session, XrTime time, co
     if (!models->found[0] || !models->found[1])
         find_controllers(models, session);
     for (int i = 0; i < QUEST_HANDS; i++) {
-        if (!models->found[i] || !hands[i].grip_valid)
+        if (!hands[i].grip_valid)
             continue;
+        if (!models->found[i]) {
+            log_failure(models, i, "runtime path unavailable", XR_ERROR_PATH_UNSUPPORTED);
+            continue;
+        }
         QuestControllerModel *model = &models->controllers[i];
         XrRenderModelCapabilitiesRequestFB capabilities = {.type = XR_TYPE_RENDER_MODEL_CAPABILITIES_REQUEST_FB,
             .flags = models->capabilities};
         XrRenderModelPropertiesFB properties = {.type = XR_TYPE_RENDER_MODEL_PROPERTIES_FB,
             .next = models->capabilities ? &capabilities : NULL};
-        if (models->properties(session, models->paths[i], &properties) != XR_SUCCESS ||
-            !properties.modelKey || model->key == properties.modelKey)
+        XrResult result = models->properties(session, models->paths[i], &properties);
+        if (result != XR_SUCCESS || !properties.modelKey) {
+            log_failure(models, i, "properties unavailable", result);
             continue;
+        }
+        if (model->key == properties.modelKey) {
+            if (model->count)
+                models->last_failure[i] = NULL;
+            continue;
+        }
 
         XrRenderModelLoadInfoFB info = {.type = XR_TYPE_RENDER_MODEL_LOAD_INFO_FB, .modelKey = properties.modelKey};
         XrRenderModelBufferFB buffer = {.type = XR_TYPE_RENDER_MODEL_BUFFER_FB};
-        if (models->load(session, &info, &buffer) != XR_SUCCESS || !buffer.bufferCountOutput ||
-            buffer.bufferCountOutput > MAX_MODEL_BYTES)
+        result = models->load(session, &info, &buffer);
+        if (result != XR_SUCCESS || !buffer.bufferCountOutput || buffer.bufferCountOutput > MAX_MODEL_BYTES) {
+            log_failure(models, i, "model size unavailable or invalid", result);
             continue;
+        }
         buffer.bufferCapacityInput = buffer.bufferCountOutput;
         buffer.buffer = malloc(buffer.bufferCapacityInput);
         if (!buffer.buffer)
             continue;
-        if (models->load(session, &info, &buffer) == XR_SUCCESS && buffer.bufferCountOutput <= buffer.bufferCapacityInput) {
+        result = models->load(session, &info, &buffer);
+        if (result == XR_SUCCESS && buffer.bufferCountOutput && buffer.bufferCountOutput <= buffer.bufferCapacityInput) {
             destroy_model(model, true);
             const bool ready = upload_model(model, buffer.buffer, buffer.bufferCountOutput);
             model->key = properties.modelKey;
+            models->last_failure[i] = NULL;
             __android_log_print(ready ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, TAG,
                 "%s controller model %.*s (%s)", ready ? "Loaded" : "Could not render",
                 XR_MAX_RENDER_MODEL_NAME_SIZE_FB, properties.modelName, i ? "right" : "left");
+        } else {
+            log_failure(models, i, "model bytes unavailable or invalid", result);
         }
         free(buffer.buffer);
     }

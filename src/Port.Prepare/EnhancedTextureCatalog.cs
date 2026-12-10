@@ -105,6 +105,12 @@ internal static class EnhancedTextureCatalog
             return VerifyOutput(match, sky);
         }
 
+        if (!match.PremultiplyBc3 && (ReadInt(dds, 12) != height || ReadInt(dds, 16) != width ||
+            ReadInt(dds, 28) != mipCount || ReadInt(dds, 112) != 0))
+            throw new InvalidDataException($"Unexpected BC1 DDS dimensions: {match.Path}.");
+        if (match.PhoneFaceRegion is not null)
+            return VerifyOutput(match, WriteCharacterAtlas(match, phone, dds));
+
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         writer.Write(phone.AsSpan(0, XnbHeader));
@@ -123,9 +129,6 @@ internal static class EnhancedTextureCatalog
         }
         else
         {
-            if (ReadInt(dds, 12) != height || ReadInt(dds, 16) != width || ReadInt(dds, 28) != mipCount ||
-                ReadInt(dds, 112) != 0)
-                throw new InvalidDataException($"Unexpected BC1 DDS dimensions: {match.Path}.");
             var offset = ddsHeader;
             for (var mip = 0; mip < mipCount; mip++)
             {
@@ -141,9 +144,48 @@ internal static class EnhancedTextureCatalog
         }
         var result = stream.ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(6), result.Length);
-        if (match.PhoneFaceRegion is not null)
-            PreservePhoneFace(match, phone, result);
         return VerifyOutput(match, result);
+    }
+
+    private static byte[] WriteCharacterAtlas(TextureMatch match, byte[] phone, byte[] dds)
+    {
+        const int ddsHeader = 128;
+        var (width, height, mipCount) = (match.Width, match.Height, match.MipCount);
+        var phoneSize = width / 2;
+        var phonePixels = Bc1Texture.Decode(phone.AsSpan(TextureHeader + sizeof(int), ReadInt(phone, TextureHeader)),
+            phoneSize, phoneSize);
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(phone.AsSpan(0, XnbHeader));
+        writer.Write(0); // SurfaceFormat.Color keeps the blended eye detail outside BC1 blocks.
+        writer.Write(width);
+        writer.Write(height);
+        writer.Write(mipCount);
+        byte[] previous = [];
+        var offset = ddsHeader;
+        for (var mip = 0; mip < mipCount; mip++)
+        {
+            var mipWidth = Math.Max(1, width >> mip);
+            var mipHeight = Math.Max(1, height >> mip);
+            var length = Bc1Texture.ByteCount(mipWidth, mipHeight);
+            if (length > dds.Length - offset)
+                throw new InvalidDataException($"Truncated character mip: {match.Path}.");
+            var pixels = Bc1Texture.Decode(dds.AsSpan(offset, length), mipWidth, mipHeight);
+            if (mip == 0)
+                Bc1CharacterAtlas.BlendEyes(phonePixels, pixels, width);
+            // At lower resolutions each eye occupies less than one texel.
+            else if (mipWidth >= 32)
+                Bc1CharacterAtlas.FilterEyeMip(previous, pixels, mipWidth, mip);
+            writer.Write(pixels.Length);
+            writer.Write(pixels);
+            previous = pixels;
+            offset += length;
+        }
+        if (offset != dds.Length)
+            throw new InvalidDataException($"Unexpected data after character mips: {match.Path}.");
+        var result = stream.ToArray();
+        BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(6), result.Length);
+        return result;
     }
 
     internal static byte[] UpgradeLegacySky(TextureMatch match, byte[] phone, byte[] enhanced)
@@ -227,7 +269,8 @@ internal static class EnhancedTextureCatalog
 
     internal sealed record TextureMatch(string Path, string Pc, string? Xbox, bool AutumnTale, string PhoneHash,
         string DdsHash, string OutputHash, int Width, int Height, int MipCount, int[]? FaceTiles = null,
-        bool PremultiplyBc3 = false, Bc1CharacterAtlas.Region? PhoneFaceRegion = null, string? LegacyOutputHash = null);
+        bool PremultiplyBc3 = false, Bc1CharacterAtlas.Region? PhoneFaceRegion = null, string? LegacyOutputHash = null,
+        string? PhoneFaceOutputHash = null);
 
     internal sealed record AudioMatch(string Name, string? Pc, string? WavHash, int Duration,
         string? XboxBank, int XboxIndex, bool AutumnTale, string? PhoneHash, int XboxLeadMilliseconds)

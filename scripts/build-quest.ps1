@@ -90,7 +90,7 @@ try {
     Pop-Location
 }
 
-$apk = Join-Path $project 'bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest-poc.apk'
+$apk = Join-Path $project 'bin/quest/Release/net10.0-android36.0/android-arm64/ilomilo-quest.apk'
 $tools = Join-Path $AndroidSdk 'build-tools/36.1.0'
 & (Join-Path $tools 'apksigner.bat') verify --verbose $apk
 if ($LASTEXITCODE) { throw 'The Quest APK did not pass signature verification.' }
@@ -103,6 +103,10 @@ if ($LASTEXITCODE) { throw 'Could not read the Quest APK metadata.' }
 $launchers = @($badging -match '^launchable-activity:')
 if ($launchers.Count -ne 1 -or $launchers[0] -notmatch "name='org\.ilomilo\.mobile\.quest\.QuestActivity'") {
     throw 'The Quest APK must have one launcher entry for the immersive activity.'
+}
+if (!($badging -match "^\s*uses-feature-not-required: name='com\.oculus\.feature\.RENDER_MODEL'") -or
+    !($badging -match "^uses-permission: name='com\.oculus\.permission\.RENDER_MODEL'")) {
+    throw 'The Quest APK is missing the Horizon OS controller model feature or permission.'
 }
 $manifest = & $aapt dump xmltree --file AndroidManifest.xml $apk
 if ($LASTEXITCODE -or !($manifest -match '"com\.oculus\.intent\.category\.VR"') -or

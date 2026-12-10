@@ -4,7 +4,7 @@ using Port.Prepare;
 
 namespace Port.AndroidPlayer;
 
-internal sealed class AndroidImport(AssetManager assets, string files, string documents)
+internal sealed class AndroidImport(AssetManager assets, string files, string documents, bool importPendingUpgrades = false)
 {
     private const string MusicExtension = ".wav";
     private static readonly object ImportLock = new();
@@ -55,7 +55,7 @@ internal sealed class AndroidImport(AssetManager assets, string files, string do
 
         var upgrades = EnhancedTextures.Inspect(documents, files, game.Payload, ConvertDonorAudio,
             ConvertDonorAudio, Packages.SelectedDonor, MusicExtension);
-        if (game.FirstImport || useSelection)
+        if (game.FirstImport || useSelection || (importPendingUpgrades && upgrades.PendingCount > 0))
         {
             if (upgrades.PendingCount > 0)
                 status("Importing enhanced content…");

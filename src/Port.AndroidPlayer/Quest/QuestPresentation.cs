@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Android.Content;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -12,8 +14,8 @@ internal sealed class QuestPresentation : IDisposable
 {
     // The game's own screen numbers for the level view and the pause menu.
     private const int GameplayScreen = 11, PauseScreen = 12;
-    // Frames the world takes to fade in after the last splash.
-    private const int TitleFadeFrames = 18;
+    private const string MixedRealityPreference = "mixedReality";
+    private const float TitleFadeSeconds = 0.75f;
     private static readonly Vector2 ViewCenter = new(0.5f);
     private static readonly FieldInfo GlTexture = typeof(Texture).GetField("glTexture",
         BindingFlags.Instance | BindingFlags.NonPublic)
@@ -24,6 +26,7 @@ internal sealed class QuestPresentation : IDisposable
     private readonly QuestAudio audio;
     private readonly QuestCamera camera;
     private readonly QuestZoom zoom;
+    private readonly ISharedPreferences preferences;
     private readonly QuestPointer pointer = new();
     private readonly QuestCameraSwipe cameraSwipe = new();
     private nint native;
@@ -35,9 +38,14 @@ internal sealed class QuestPresentation : IDisposable
     private GamePadState gamePad;
     private Vector2 cameraStick;
     private bool controlsArmed, pauseHeld;
-    private bool modeHeld, zoomHeld, passthrough, passthroughReported;
+    private bool modeHeld = true;
+    private bool zoomHeld, passthrough, passthroughReported;
+    private bool preferredPassthrough;
+    private bool? userModeRequest;
     private uint backgroundMode;
-    private int fadeFrames, lastScreen = int.MinValue;
+    private RenderTarget2D? splashMenu;
+    private QuestPanel splashPanel;
+    private long? titleFadeStarted;
     private bool ready, failed, submitted;
     private int failures;
 
@@ -45,6 +53,8 @@ internal sealed class QuestPresentation : IDisposable
     {
         this.activity = activity;
         this.session = session;
+        preferences = activity.GetSharedPreferences("quest-display", FileCreationMode.Private)!;
+        preferredPassthrough = preferences.GetBoolean(MixedRealityPreference, false);
         audio = new(session.Record);
         camera = new(session.Game, () => session.Screen);
         zoom = new(session.Game);
@@ -69,6 +79,8 @@ internal sealed class QuestPresentation : IDisposable
 #pragma warning restore CS0618
                 if (native == 0)
                     throw new InvalidOperationException("OpenXR setup failed. See IlomiloQuest in logcat.");
+                if (preferredPassthrough)
+                    SetPassthrough(native, 1);
             }
             var result = BeginFrame(native, out frame);
             if (result == -2)
@@ -83,6 +95,7 @@ internal sealed class QuestPresentation : IDisposable
             {
                 CancelPointer();
                 CancelControls();
+                SampleModeControls(false);
                 audio.Update(false, Quaternion.Identity, Vector3.Zero);
                 return sceneSize;
             }
@@ -103,10 +116,6 @@ internal sealed class QuestPresentation : IDisposable
             var recentered = frame.Recentered != 0;
             if (!menuAnchored || recentered || wasSplash != presentation.IsSplash)
                 menuPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation);
-            // Mixed reality on the title drops the queued scenery for this frame, so only the
-            // lettering and rotating parts the title itself registers are drawn.
-            if (passthrough && presentation.IsTitle)
-                camera.SuppressWorld();
             wasSplash = presentation.IsSplash;
             if (frame.Focused != 0)
             {
@@ -191,7 +200,8 @@ internal sealed class QuestPresentation : IDisposable
     {
         if (!focused)
         {
-            modeHeld = zoomHeld = false;
+            modeHeld = true;
+            zoomHeld = false;
             return;
         }
         var modeDown = frame.Controls.ToggleMode != 0;
@@ -216,13 +226,25 @@ internal sealed class QuestPresentation : IDisposable
             return;
         }
         // The native layer applies the change between frames, so SyncMode reports the result.
-        if (SetPassthrough(native, passthrough ? 0 : 1) == 0)
+        var requested = !passthrough;
+        if (SetPassthrough(native, requested ? 1 : 0) != 0)
+            userModeRequest = requested;
+        else
             session.Record("Mixed reality cannot change mode, so the display stays as it is.");
     }
 
     private void SyncMode()
     {
         var active = (frame.Passthrough & 2) != 0;
+        var confirmedChoice = userModeRequest == active;
+        userModeRequest = null;
+        if (confirmedChoice && preferredPassthrough != active)
+        {
+            preferredPassthrough = active;
+            using var editor = preferences.Edit()!;
+            editor.PutBoolean(MixedRealityPreference, active);
+            editor.Apply();
+        }
         if (active != passthrough)
         {
             passthrough = active;
@@ -256,7 +278,7 @@ internal sealed class QuestPresentation : IDisposable
         // Splashes draw their own artwork over a white surround.
         if (screen is >= 3 and < GamePresentation.TitleScreen)
             return 0;
-        // The title keeps only the ilomilo lettering and its rotating parts, blended over passthrough.
+        // The title draws its animated logo and props over passthrough.
         if (screen == GamePresentation.TitleScreen)
             return 1;
         // The level and its pause menu keep the scene blended over passthrough.
@@ -294,19 +316,23 @@ internal sealed class QuestPresentation : IDisposable
             if (menuAnchored != hasMenu)
                 CancelPointer();
             menuAnchored = hasMenu;
-            // The title follows a splash, so the world fades in instead of cutting from the white
-            // surround to the scenery.
-            var screen = session.Screen;
-            if (screen != lastScreen)
+            var fade = 1f;
+            var panel = menuPanel;
+            var menu = scene.Menu;
+            if (session.Screen == GamePresentation.TitleScreen && splashMenu is { IsDisposed: false })
             {
-                if (screen == GamePresentation.TitleScreen && lastScreen is >= 3 and < GamePresentation.TitleScreen)
-                    fadeFrames = TitleFadeFrames;
-                lastScreen = screen;
+                titleFadeStarted ??= Stopwatch.GetTimestamp();
+                fade = Math.Clamp((float)Stopwatch.GetElapsedTime(titleFadeStarted.Value).TotalSeconds / TitleFadeSeconds, 0, 1);
+                if (fade < 1)
+                {
+                    // The outgoing splash stays on its original panel while the title fades in.
+                    panel = splashPanel;
+                    menu = splashMenu;
+                }
             }
-            var fade = fadeFrames <= 0 ? 1f : 1f - fadeFrames / (float)TitleFadeFrames;
-            if (fadeFrames > 0)
-                fadeFrames--;
-            var ui = new UiFrame(menuPanel, TextureName(scene.Menu),
+            if (!scene.Splash && fade == 1)
+                ResetSplash();
+            var ui = new UiFrame(panel, TextureName(menu),
                 scene.Splash ? 1u : 0u, QuestPanel.Width, QuestPanel.Height, scene.UiRegion, backgroundMode, fade);
             var result = Submit(native, TextureName(scene.Scene), in ui, rayLengths.X, rayLengths.Y);
             if (result == -2)
@@ -318,6 +344,11 @@ internal sealed class QuestPresentation : IDisposable
                 throw new InvalidOperationException("OpenXR could not submit the scene. See IlomiloQuest in logcat.");
             if (result == 1)
             {
+                if (scene.Splash)
+                {
+                    splashMenu = scene.Menu;
+                    splashPanel = menuPanel;
+                }
                 failures = 0;
                 if (!submitted)
                 {
@@ -354,6 +385,7 @@ internal sealed class QuestPresentation : IDisposable
     {
         camera.Restore();
         ResetMode();
+        ResetSplash();
         audio.Stop();
         CancelPointer();
         CancelControls();
@@ -370,10 +402,17 @@ internal sealed class QuestPresentation : IDisposable
     private void ResetMode()
     {
         passthrough = false;
-        modeHeld = zoomHeld = false;
+        userModeRequest = null;
+        SampleModeControls(false);
         backgroundMode = 0;
         session.ImmersivePresentation.TransparentBackground = false;
         camera.SetBackdropHidden(false);
+    }
+
+    private void ResetSplash()
+    {
+        splashMenu = null;
+        titleFadeStarted = null;
     }
 
     public void Dispose()

@@ -44,6 +44,8 @@ public static class FrameworkCompatibility
         float depth, int stencil) =>
         device.Clear(options, BridgeSession.Active?.SceneClearColor?.Invoke(color) ?? color, depth, stencil);
 
+    public static bool HideOriginalTitleBackdrop() => BridgeSession.Active?.HideTitleBackdrop?.Invoke() == true;
+
     public static Matrix CreateWorldPerspective(float fieldOfView, float aspectRatio, float near, float far) =>
         WorldProjection(Matrix.CreatePerspectiveFieldOfView(fieldOfView, aspectRatio, near, far));
 

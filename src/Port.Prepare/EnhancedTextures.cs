@@ -107,7 +107,7 @@ public sealed class EnhancedTextures
 
         try
         {
-            WriteOverlay(installed.Concat(pending));
+            WriteOverlay(installed.Where(entry => !pending.ContainsKey(entry.Key)).Concat(pending));
         }
         catch (Exception error) when (IsImportError(error))
         {
@@ -117,7 +117,7 @@ public sealed class EnhancedTextures
 
         foreach (var (path, upgrade) in pending)
         {
-            installed.Add(path, upgrade);
+            installed[path] = upgrade;
             diagnostics.Add($"Imported enhanced texture: {path} from {upgrade.Donor.Name}.");
         }
         pending.Clear();
@@ -189,9 +189,10 @@ public sealed class EnhancedTextures
                     }
                     hash = Hash(bytes);
                 }
-                if (hash != match.OutputHash)
+                var needsRefresh = hash == match.PhoneFaceOutputHash;
+                if (hash != match.OutputHash && !needsRefresh)
                     throw new InvalidDataException($"Stored enhanced texture fingerprint mismatch: {path}.");
-                installed.Add(path, new(bytes, donor));
+                installed.Add(path, new(bytes, donor, needsRefresh));
             }
             migratedSky &= installed.Count == sources.Count;
         }
@@ -216,7 +217,8 @@ public sealed class EnhancedTextures
 
     private void FindPending(string documents, string? selectedDonor, Dictionary<TextureMatch, byte[]> originals)
     {
-        if (originals.Count == installed.Count && !Donors.Any(donor => audio?.NeedsDonor(donor) == true))
+        if (originals.Count == installed.Count && !installed.Values.Any(upgrade => upgrade.NeedsRefresh) &&
+            !Donors.Any(donor => audio?.NeedsDonor(donor) == true))
             return;
 
         var packages = Directory.EnumerateFiles(documents).Order(StringComparer.Ordinal).ToList();
@@ -225,7 +227,8 @@ public sealed class EnhancedTextures
         foreach (var donor in Donors)
         {
             var matches = originals.Keys.Where(match => donor.Offers(match) &&
-                !installed.ContainsKey(match.Path) && !pending.ContainsKey(match.Path)).ToArray();
+                (!installed.TryGetValue(match.Path, out var existing) || existing.NeedsRefresh) &&
+                !pending.ContainsKey(match.Path)).ToArray();
             var checkAudio = audio?.NeedsDonor(donor) == true;
             if (matches.Length == 0 && !checkAudio)
                 continue;
@@ -306,5 +309,5 @@ public sealed class EnhancedTextures
 
     private static bool IsImportError(Exception error) => error is IOException or UnauthorizedAccessException or InvalidDataException;
 
-    private sealed record Upgrade(byte[] Bytes, TextureDonor Donor);
+    private sealed record Upgrade(byte[] Bytes, TextureDonor Donor, bool NeedsRefresh = false);
 }

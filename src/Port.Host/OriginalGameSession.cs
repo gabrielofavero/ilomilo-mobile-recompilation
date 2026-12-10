@@ -57,6 +57,14 @@ internal sealed class OriginalGameSession : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(logPath))!);
         Directory.CreateDirectory(savePath);
         gameLog = new GameLog(logPath) { AutoFlush = true };
+        Action<string>? loadedTexture = null;
+#if ILOMILO_QUEST
+        loadedTexture = message =>
+        {
+            gameLog.WriteLine(message);
+            Android.Util.Log.Info("IlomiloQuest", message);
+        };
+#endif
         var screen = scaleToDisplay ? engine.GetField("ao", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingFieldException(engine.FullName, "ao") : null;
         const BindingFlags staticGameMembers = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
@@ -102,7 +110,8 @@ internal sealed class OriginalGameSession : IDisposable
         {
             OfflineTrial = false,
             ContentFactory = (services, root) => new ExactContentManager(services,
-                root.Length == 0 ? payload : contentRoot, enhancedContent, root.Length == 0 ? "" : "Content/", LogOverride, songPaths),
+                root.Length == 0 ? payload : contentRoot, enhancedContent, root.Length == 0 ? "" : "Content/",
+                LogOverride, songPaths, loadedTexture),
             OpenContent = path => OpenContentFile(payload, path, enhancedContent, LogOverride),
             Log = gameLog.WriteLine,
             SaveDirectory = Path.GetFullPath(savePath),
@@ -113,6 +122,7 @@ internal sealed class OriginalGameSession : IDisposable
             BeginUiLayer = presentation!.BeginUiLayer,
             EndUiLayer = presentation!.EndUiLayer,
             SceneClearColor = presentation!.SceneClearColor,
+            HideTitleBackdrop = () => presentation!.IsTitle && presentation.TransparentBackground,
             ReadGamePad = player => player == PlayerIndex.One && presentation!.ReadImmersiveGamePad is { } read
                 ? read() : GamePad.GetState(player),
 #endif
@@ -140,7 +150,8 @@ internal sealed class OriginalGameSession : IDisposable
                 gameLog.WriteLine("Enabled game touch controls for emulated touch.");
             }
             var oldContent = game.Content;
-            game.Content = new ExactContentManager(game.Services, contentRoot, enhancedContent, "Content/", LogOverride, songPaths);
+            game.Content = new ExactContentManager(game.Services, contentRoot, enhancedContent, "Content/",
+                LogOverride, songPaths, loadedTexture);
             oldContent.Dispose();
             Game = game;
             if (scaleToDisplay)

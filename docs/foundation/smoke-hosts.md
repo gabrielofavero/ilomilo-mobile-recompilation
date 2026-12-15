@@ -84,10 +84,10 @@ adb -s "$serial" exec-out run-as "$app" cat files/smoke.png > "$evidence/smoke.p
 
 ## iOS ARM64
 
-Use full Xcode 26.0.1 with its first-launch setup complete. Set `DEVELOPER_DIR` for this shell to select Xcode without changing the system default. Adjust the path for your installation. [Microsoft .NET 10 iOS release notes](https://github.com/dotnet/macios/wiki/.NET-10-release-notes)
+The Stage 1 results above used Xcode 26.0.1. For the commands below, select the installed full Xcode after completing its first-launch setup. Set `DEVELOPER_DIR` for this shell to select Xcode without changing the system default. Adjust the path for your installation. [Microsoft .NET 10 iOS release notes](https://github.com/dotnet/macios/wiki/.NET-10-release-notes)
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode_26.0.1.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcodebuild -version
 dotnet build src/Port.IosGame -c Release -p:RestoreLockedMode=true \
   -p:EnableCodeSigning=false -p:BuildIpa=true \

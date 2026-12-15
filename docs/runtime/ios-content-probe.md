@@ -48,7 +48,7 @@ The reports and render-target PNGs are under `out/content-probe/`. Simulator mem
 ## Simulator and physical iPhone
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode_26.0.1.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 dotnet build tests/Port.IosContentProbe -c Release -r iossimulator-arm64 -p:RestoreLockedMode=true
 xcrun simctl install booted tests/Port.IosContentProbe/bin/Release/net10.0-ios26.0/iossimulator-arm64/Port.IosContentProbe.app
 probe_data=$(xcrun simctl get_app_container booted org.ilomilo.recompilation.smoke data)

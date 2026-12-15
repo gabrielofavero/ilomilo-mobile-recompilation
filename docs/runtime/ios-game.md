@@ -9,7 +9,7 @@ The iOS port closed on 2026-11-28 with the maintainer's acceptance of gameplay s
 Use the pinned .NET and Xcode toolchain from the [smoke host guide](../foundation/smoke-hosts.md). Download the FFmpeg source archive once on the build machine. The build checks the archive hash and compiles the ASF and WAV demuxers and the WMA v2, MS ADPCM, PCM, and XMA2 decoders for the selected iOS target. The app uses AudioToolbox to write AAC from the phone WMA, Apple Lossless from donor music, and PCM for donor effects. The decoder configuration is in `src/Port.IosGame/Native/build-wma.sh`, and the app bundle includes FFmpeg’s LGPL 2.1 license. [FFmpeg source releases](https://ffmpeg.org/releases/)
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode_26.0.1.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 mkdir -p out/deps/cache
 curl -fL https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz \
   -o out/deps/cache/ffmpeg-8.0.1.tar.xz

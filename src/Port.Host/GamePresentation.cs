@@ -27,6 +27,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     internal const int MenuLoadingScreen = 7;
     internal const int LevelLoadingScreen = 8;
     internal const int FinishLoadingScreen = 9;
+    internal const int GameplayScreen = 11;
     private static readonly TimeSpan TransitionFrameTime = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60);
     private volatile GameCanvas canvas = new(GameCanvas.OriginalWidth, GameCanvas.OriginalHeight);
     private readonly int gameThread = Environment.CurrentManagedThreadId;
@@ -242,7 +243,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     public Action<ImmersiveFrame>? EndImmersiveDraw { get; set; }
     public Func<TouchCollection>? ReadImmersiveTouches { get; set; }
     public Func<GamePadState>? ReadImmersiveGamePad { get; set; }
-    public bool IsGameplay => screen?.Invoke() == 11;
+    public bool IsGameplay => screen?.Invoke() == GameplayScreen;
     public bool IsTitle => screen?.Invoke() == TitleScreen;
     public bool IsSplash => drawingSplash;
 

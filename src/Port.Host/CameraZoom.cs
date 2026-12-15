@@ -1,9 +1,8 @@
 using System.Reflection;
-using Microsoft.Xna.Framework;
 
-namespace Port.AndroidPlayer.Quest;
+namespace Port.Host;
 
-internal sealed class QuestZoom
+internal sealed class CameraZoom
 {
     // The touch build zooms by pinching between these accumulated pinch distances. Zero is the
     // widest camera framing and one is the closest, so the cycle starts fully zoomed out.
@@ -13,9 +12,8 @@ internal sealed class QuestZoom
 
     public static int Count => Stops.Length;
 
-    public QuestZoom(Game game)
+    public CameraZoom(Type engine)
     {
-        var engine = game.GetType().BaseType!;
         var touch = engine.Assembly.GetType("a.bt") ?? throw new MissingMemberException(engine.FullName, "a.bt");
         zoom = touch.GetField("i", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             ?? throw new MissingFieldException(touch.FullName, "i");

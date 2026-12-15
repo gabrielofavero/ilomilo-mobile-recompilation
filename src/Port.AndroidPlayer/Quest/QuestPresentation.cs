@@ -25,11 +25,11 @@ internal sealed class QuestPresentation : IDisposable
     private readonly OriginalGameSession session;
     private readonly QuestAudio audio;
     private readonly QuestCamera camera;
-    private readonly QuestZoom zoom;
+    private readonly CameraZoom zoom;
     private readonly GameplayFrameRate gameplayFps;
     private readonly ISharedPreferences preferences;
     private readonly QuestPointer pointer = new();
-    private readonly QuestCameraSwipe cameraSwipe = new();
+    private readonly CameraSwipe cameraSwipe = new(Vector2.One);
     private nint native;
     private SceneFrame frame;
     private Point? sceneSize;
@@ -58,7 +58,7 @@ internal sealed class QuestPresentation : IDisposable
         preferredPassthrough = preferences.GetBoolean(MixedRealityPreference, false);
         audio = new(session.Record);
         camera = new(session.Game, () => session.Screen);
-        zoom = new(session.Game);
+        zoom = new(session.Game.GetType().BaseType!);
         gameplayFps = new("new OpenXR frames", message =>
         {
             session.Record(message);
@@ -195,7 +195,7 @@ internal sealed class QuestPresentation : IDisposable
         if (!controlsArmed)
         {
             controlsArmed = x < movementThreshold && y < movementThreshold &&
-                !QuestCameraSwipe.IsDeflected(controls.Camera) &&
+                !CameraSwipe.IsDeflected(controls.Camera) &&
                 (controls.Pause | controls.PickUp | controls.SwitchCharacter) == 0;
             return;
         }
@@ -325,7 +325,7 @@ internal sealed class QuestPresentation : IDisposable
     {
         if (!session.ImmersivePresentation.IsGameplay)
             return;
-        session.Record($"Camera zoom option {zoom.Cycle() + 1} of {QuestZoom.Count}.");
+        session.Record($"Camera zoom option {zoom.Cycle() + 1} of {CameraZoom.Count}.");
     }
 
     private static (Vector2? Point, float Distance) Intersect(Hand hand, QuestPanel panel)

@@ -115,7 +115,7 @@ public static class FrameworkCompatibility
     public static TouchCollection ReadOriginalTouches()
     {
         var session = BridgeSession.Current;
-        var touches = TouchPanel.GetState();
+        var touches = session.ReadTouches?.Invoke() ?? TouchPanel.GetState();
         var mapped = session.MapTouches?.Invoke(touches) ?? touches;
         var isTitle = session.IsOriginalTitleScreen?.Invoke() == true;
         session.TitleTouchDown = isTitle && mapped.Any(touch =>
@@ -134,6 +134,9 @@ public static class FrameworkCompatibility
 
     public static GamePadState ReadOriginalGamePad(PlayerIndex player) =>
         BridgeSession.Current.ReadGamePad?.Invoke(player) ?? GamePad.GetState(player);
+
+    public static float ApplyTouchHudOpacity(float opacity) =>
+        opacity * (BridgeSession.Current.TouchHudOpacity?.Invoke() ?? 1f);
 
     // The Windows Phone switch expects Invalid=0, Released=1, Pressed=2, Moved=3.
     // Keep MonoGame's named states everywhere outside that exact call site.

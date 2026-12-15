@@ -397,6 +397,10 @@ public class MainActivity : AndroidGameActivity
             SetGameFullscreen(true);
             container.AddView(view, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+#if !ILOMILO_QUEST
+            // Android sends controller buttons and joystick motion to the focused view.
+            view.RequestFocus();
+#endif
             // MonoGame's platform was created after the activity's Resume event.
             var platform = typeof(Game).GetField("Platform", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?.GetValue(session.Game) ?? throw new InvalidOperationException("MonoGame did not create an Android platform.");

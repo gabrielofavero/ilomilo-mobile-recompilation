@@ -9,7 +9,7 @@
     <ApplicationId>$(IlomiloIosGameBundleIdentifier)</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
     <AppIcon>AppIcon</AppIcon>
-    <ApplicationVersion>31</ApplicationVersion>
+    <ApplicationVersion>32</ApplicationVersion>
     <ApplicationDisplayVersion>$(IlomiloReleaseVersion)</ApplicationDisplayVersion>
     <MtouchLink>None</MtouchLink>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>

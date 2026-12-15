@@ -4,10 +4,10 @@ The development probe builds a content-free iOS app against the pinned MonoGame 
 
 ## Build and run
 
-Use .NET SDK 10.0.302, iOS workload 26.0.11017 and Xcode 26.0.1, as for the smoke host. Build the fixture separately from the app.
+Use .NET SDK 10.0.302 and iOS workload 26.0.11017 with the full Xcode installation. Build the fixture separately from the app.
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode_26.0.1.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 dotnet build tests/Port.IlFixture -c Release -p:RestoreLockedMode=true
 dotnet build tests/Port.IosPayloadProbe -c Release -p:PayloadProbeSimulator=true -p:RestoreLockedMode=true
 ```

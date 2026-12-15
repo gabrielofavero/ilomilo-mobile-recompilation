@@ -1,9 +1,10 @@
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-#if ILOMILO_QUEST
+#if ANDROID || IOS
 using Microsoft.Xna.Framework.Input;
 #endif
+using Microsoft.Xna.Framework.Input.Touch;
 using Port.Bridge;
 using Port.Content;
 using GameMediaPlayer = Microsoft.Xna.Framework.Media.MediaPlayer;
@@ -26,6 +27,7 @@ internal sealed class OriginalGameSession : IDisposable
     private readonly MobileGameClock gameClock;
 #if !ILOMILO_QUEST
     private readonly GameplayFrameRate gameplayFps;
+    private readonly MobileController mobileController;
 #endif
     public MobileFrameRate FrameRate { get; }
     public Func<bool>? AllowMobileDraw { get; set; }
@@ -102,6 +104,9 @@ internal sealed class OriginalGameSession : IDisposable
             ?? throw new MissingMethodException("a.bt", "c") : null;
         int GetScreen() => Convert.ToInt32(screen!.GetValue(Game));
         screenReader = screen is null ? null : GetScreen;
+#if (ANDROID || IOS) && !ILOMILO_QUEST
+        mobileController = new(new CameraZoom(engine), CancelGamePadActions, () => levelTouchReset?.Invoke());
+#endif
 #if ILOMILO_QUEST
         {
             var level = engine.GetField("ac", staticGameMembers)
@@ -113,15 +118,7 @@ internal sealed class OriginalGameSession : IDisposable
                 if (level.GetValue(null) is { } activeLevel)
                     pause.Invoke(activeLevel, null);
             };
-            CancelImmersiveGamePad = () =>
-            {
-                if (buttonStates?.GetValue(null) is Array states)
-                {
-                    // A controller disconnect or menu transition must not fire the engine's release actions.
-                    Array.Clear(states, 210, 1); // Pick up or put down a box.
-                    Array.Clear(states, 212, 1); // Switch characters.
-                }
-            };
+            CancelImmersiveGamePad = CancelGamePadActions;
         }
 #endif
         if (scaleToDisplay || probeOutput is not null)
@@ -144,7 +141,7 @@ internal sealed class OriginalGameSession : IDisposable
             ReadLocalLeaderboardScore = leaderboardScores.Read,
             BeginDraw = presentation is null ? null : presentation.Begin,
 #if ANDROID || IOS
-            UpdateGameFrame = time => gameClock!.Advance(time),
+            UpdateGameFrame = AdvanceMobileFrame,
             BeginGameFrame = BeginMobileDraw,
             BuildOptions = optionsMenu.Build,
             ResetOptions = optionsMenu.Reset,
@@ -155,7 +152,7 @@ internal sealed class OriginalGameSession : IDisposable
             EndDraw = game =>
             {
                 presentation?.End(game);
-                gameplayFps.Record(Screen == 11 && game.IsActive, rendered: true);
+                gameplayFps.Record(Screen == GamePresentation.GameplayScreen && game.IsActive, rendered: true);
             },
 #else
             EndDraw = presentation is null ? null : presentation.End,
@@ -168,6 +165,12 @@ internal sealed class OriginalGameSession : IDisposable
             HideTitleBackdrop = () => presentation!.IsTitle && presentation.TransparentBackground,
             ReadGamePad = player => player == PlayerIndex.One && presentation!.ReadImmersiveGamePad is { } read
                 ? read() : GamePad.GetState(player),
+#elif ANDROID || IOS
+            ReadGamePad = player => player == PlayerIndex.One && Screen == GamePresentation.GameplayScreen
+                ? mobileController.Sample(GamePad.GetState(player, GamePadDeadZone.None), TouchPanel.GetState())
+                : GamePad.GetState(player),
+            ReadTouches = mobileController.ReadTouches,
+            TouchHudOpacity = () => Screen == GamePresentation.GameplayScreen ? mobileController.HudOpacity : 1f,
 #endif
             PresentationTarget = presentation is null ? null : presentation.Target,
             OverrideView = presentation is null ? null : presentation.WorldView,
@@ -175,7 +178,7 @@ internal sealed class OriginalGameSession : IDisposable
             SpriteTransform = scaleToDisplay ? presentation!.SpriteTransform : null,
             SplashPadding = scaleToDisplay ? presentation!.SplashPadding : null,
             OffsetUiViewport = scaleToDisplay ? presentation!.OffsetUiViewport : null,
-            MapTouches = scaleToDisplay ? presentation!.MapTouches : null,
+            MapTouches = scaleToDisplay ? MapTouches : null,
             IsOriginalTitleScreen = screen is null ? null : () => GetScreen() == GamePresentation.TitleScreen,
             TraceTouches = traceTouches
         };
@@ -241,12 +244,34 @@ internal sealed class OriginalGameSession : IDisposable
 
         void LogOverride(string path) => gameLog.WriteLine($"Opened enhanced content: {path}.");
 
+        TouchCollection MapTouches(TouchCollection touches)
+        {
+            var mapped = presentation!.MapTouches(touches);
+#if (ANDROID || IOS) && !ILOMILO_QUEST
+            if (Screen == GamePresentation.GameplayScreen)
+                return mobileController.MapCamera(mapped);
+#endif
+            return mapped;
+        }
+
+#if ANDROID || IOS
+        void CancelGamePadActions()
+        {
+            if (buttonStates?.GetValue(null) is Array states)
+            {
+                // A cancellation must clear actions that the engine fires on button release.
+                Array.Clear(states, 210, 1); // Pick up or put down a box.
+                Array.Clear(states, 212, 1); // Switch characters.
+            }
+        }
+#endif
+
         void CancelOriginalTouches(int? currentScreen)
         {
             if (currentScreen == GamePresentation.TitleScreen && bridge!.CancelTitleTouch() &&
                 buttonStates?.GetValue(null) is Array states)
                 Array.Clear(states, 200, 1); // The original input loop's left-button slot.
-            if (currentScreen == 11)
+            if (currentScreen == GamePresentation.GameplayScreen)
                 levelTouchReset?.Invoke();
         }
     }
@@ -254,6 +279,14 @@ internal sealed class OriginalGameSession : IDisposable
     public Game Game { get; }
     public int Screen => screenReader?.Invoke() ?? -1;
 #if ANDROID || IOS
+    private void AdvanceMobileFrame(GameTime time)
+    {
+        gameClock.Advance(time);
+#if !ILOMILO_QUEST
+        mobileController.Advance(time.ElapsedGameTime, Screen == GamePresentation.GameplayScreen);
+#endif
+    }
+
     private bool BeginMobileDraw()
     {
         if (AllowMobileDraw?.Invoke() == false)
@@ -295,6 +328,10 @@ internal sealed class OriginalGameSession : IDisposable
 
     public void DispatchLifecycle(LifecycleEvent change)
     {
+#if (ANDROID || IOS) && !ILOMILO_QUEST
+        if (change == LifecycleEvent.Deactivate)
+            mobileController.Reset();
+#endif
         gameLog.WriteLine($"Lifecycle {change}.");
         bridge.DispatchLifecycle(change);
     }

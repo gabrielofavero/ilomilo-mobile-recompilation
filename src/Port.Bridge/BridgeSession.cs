@@ -84,8 +84,10 @@ public sealed class BridgeSession : IDisposable
     public Func<Viewport, Viewport>? OffsetUiViewport { get; init; }
     public Func<Color, Color>? SceneClearColor { get; init; }
     public Func<bool>? HideTitleBackdrop { get; init; }
+    public Func<TouchCollection>? ReadTouches { get; init; }
     public Func<TouchCollection, TouchCollection>? MapTouches { get; init; }
     public Func<PlayerIndex, GamePadState>? ReadGamePad { get; init; }
+    public Func<float>? TouchHudOpacity { get; init; }
     public Func<bool>? IsOriginalTitleScreen { get; init; }
     public bool TraceTouches { get; init; }
     internal bool TitleTouchDown { get; set; }

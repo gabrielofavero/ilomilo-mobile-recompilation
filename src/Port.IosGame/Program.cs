@@ -12,9 +12,30 @@ using UniformTypeIdentifiers;
 
 namespace Port.IosGame;
 
+[Register("IlomiloSceneDelegate")]
+public sealed class GameSceneDelegate : UIWindowSceneDelegate
+{
+    private static AppDelegate App => (AppDelegate)UIApplication.SharedApplication.Delegate!;
+
+    public override UIWindow? Window { get; set; }
+
+    public override void WillConnect(UIScene scene, UISceneSession session, UISceneConnectionOptions connectionOptions)
+    {
+        if (scene is UIWindowScene windowScene)
+            App.ConnectScene(this, windowScene);
+    }
+
+    public override void DidBecomeActive(UIScene scene) => App.SceneActivated();
+
+    public override void WillResignActive(UIScene scene) => App.SceneDeactivating();
+
+    public override void DidEnterBackground(UIScene scene) => App.SceneEnteredBackground();
+}
+
 [Register("AppDelegate")]
 public sealed class AppDelegate : UIApplicationDelegate
 {
+    private GameSceneDelegate? sceneDelegate;
     private OriginalGameSession? session;
     private IosMusic? music;
     private CMMotionManager? accelerometer;
@@ -33,12 +54,22 @@ public sealed class AppDelegate : UIApplicationDelegate
     private StartupPackages packages = null!;
     private string? selectedDonorName;
 
-    public override UIWindow? Window { get; set; }
+    private StartupStatus StartupController => startupStatus!;
 
     public static void Main(string[] args) => UIApplication.Main(args, null, typeof(AppDelegate));
 
-    public override void FinishedLaunching(UIApplication application)
+    internal void ConnectScene(GameSceneDelegate owner, UIWindowScene scene)
     {
+        var existingWindow = sceneDelegate?.Window;
+        sceneDelegate = owner;
+        if (existingWindow is not null)
+        {
+            existingWindow.WindowScene = scene;
+            owner.Window = existingWindow;
+            existingWindow.MakeKeyAndVisible();
+            return;
+        }
+
         var files = NSFileManager.DefaultManager;
         documents = files.GetUrls(NSSearchPathDirectory.DocumentDirectory, NSSearchPathDomain.User)[0].Path!;
         support = files.GetUrls(NSSearchPathDirectory.ApplicationSupportDirectory, NSSearchPathDomain.User)[0].Path!;
@@ -46,7 +77,9 @@ public sealed class AppDelegate : UIApplicationDelegate
         configuration = Path.Combine(bundle, "Preparation");
         logPath = Path.Combine(documents, "game.log");
         packages = new StartupPackages(support, configuration);
-        GetStartupStatus();
+        startupStatus = new StartupStatus();
+        owner.Window = new UIWindow(scene) { RootViewController = startupStatus };
+        owner.Window.MakeKeyAndVisible();
         _ = PrepareAndStart();
     }
 
@@ -104,13 +137,13 @@ public sealed class AppDelegate : UIApplicationDelegate
             {
                 void Start() => WhenActive(() => _ = StartInLandscape(prepared, textures));
                 if (prepared.Xap is { } xap)
-                    PromptToDeleteXap(GetStartupStatus(), xap, Start);
+                    PromptToDeleteXap(StartupController, xap, Start);
                 else
                     Start();
             }
 
             if (textures.PendingCount > 0)
-                PromptForUpgrades(GetStartupStatus(), textures, Continue);
+                PromptForUpgrades(StartupController, textures, Continue);
             else
                 Continue();
         });
@@ -140,7 +173,7 @@ public sealed class AppDelegate : UIApplicationDelegate
 
     private void PickPackage(bool isXap)
     {
-        var controller = GetStartupStatus();
+        var controller = StartupController;
         if (preparing || controller.PresentedViewController is not null)
             return;
 
@@ -318,8 +351,8 @@ public sealed class AppDelegate : UIApplicationDelegate
     private async Task StartInLandscape(StagedGame prepared, EnhancedTextures textures)
     {
         gameplayOrientation = true;
-        var controller = GetStartupStatus();
-        var statusWindow = Window!;
+        var controller = StartupController;
+        var statusWindow = sceneDelegate!.Window!;
         controller.Show(null);
 
         var bounds = ReadLandscapeBounds(statusWindow);
@@ -419,7 +452,7 @@ public sealed class AppDelegate : UIApplicationDelegate
             var displayRate = new IosFrameRate(session.Game, gameWindow, frameRate);
             session.AllowMobileDraw = displayRate.Apply;
             music = new IosMusic(session);
-            Window = gameWindow;
+            sceneDelegate!.Window = gameWindow;
             session.Run();
             // Lay out the OpenGL view again now that MonoGame has initialized its graphics device.
             gameWindow.Frame = landscapeBounds;
@@ -442,9 +475,9 @@ public sealed class AppDelegate : UIApplicationDelegate
             session?.Dispose();
             session = null;
             LogStartupError(error, logPath);
-            Window = statusWindow;
+            sceneDelegate!.Window = statusWindow;
             statusWindow.MakeKeyAndVisible();
-            AfterDismissal(GetStartupStatus(), () =>
+            AfterDismissal(StartupController, () =>
                 ShowStatus("The original game could not start. See game.log in the app’s Documents."));
         }
     }
@@ -462,7 +495,7 @@ public sealed class AppDelegate : UIApplicationDelegate
         }
     }
 
-    public override void OnActivated(UIApplication application)
+    internal void SceneActivated()
     {
         active = true;
         if (backgrounded)
@@ -487,7 +520,7 @@ public sealed class AppDelegate : UIApplicationDelegate
             accelerometer.StartAccelerometerUpdates();
     }
 
-    public override void OnResignActivation(UIApplication application)
+    internal void SceneDeactivating()
     {
         active = false;
         session?.CancelTouches();
@@ -499,7 +532,7 @@ public sealed class AppDelegate : UIApplicationDelegate
         }
     }
 
-    public override void DidEnterBackground(UIApplication application)
+    internal void SceneEnteredBackground()
     {
         if (backgrounded)
             return;
@@ -552,20 +585,7 @@ public sealed class AppDelegate : UIApplicationDelegate
     }
 
     private void ShowStatus(string message, params (string Title, Action? Run)[] actions) =>
-        GetStartupStatus().Show(message, actions);
-
-    private StartupStatus GetStartupStatus()
-    {
-        if (startupStatus is null)
-        {
-            startupStatus = new StartupStatus();
-#pragma warning disable CA1422
-            Window = new UIWindow { RootViewController = startupStatus };
-#pragma warning restore CA1422
-            Window.MakeKeyAndVisible();
-        }
-        return startupStatus;
-    }
+        startupStatus?.Show(message, actions);
 
     private sealed class LandscapeLaunch : UIViewController
     {

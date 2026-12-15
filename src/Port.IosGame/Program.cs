@@ -434,7 +434,7 @@ public sealed class AppDelegate : UIApplicationDelegate
                 legacySavePath: Path.Combine(support, "Saves"),
                 traceTouches: File.Exists(Path.Combine(documents, "ProbeTouch")),
                 readAccelerometer: accelerometer.AccelerometerAvailable ? ReadAccelerometer : null,
-                readSafeArea: ReadSafeArea, enhancedContent: textures.BuildContentOverrides(), frameRate: frameRate);
+                readDisplayAreas: ReadDisplayAreas, enhancedContent: textures.BuildContentOverrides(), frameRate: frameRate);
             session.Record($"Build {NSBundle.MainBundle.InfoDictionary?["CFBundleVersion"]}, source: {prepared.Source}.");
             foreach (var diagnostic in textures.Diagnostics)
                 session.Record(diagnostic);
@@ -443,11 +443,15 @@ public sealed class AppDelegate : UIApplicationDelegate
             graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
             var gameWindow = session.Game.Services.GetService<UIWindow>()
                 ?? throw new InvalidOperationException("MonoGame did not create an iOS window.");
-            var gameView = session.Game.Services.GetService<UIViewController>()?.View
+            var gameController = session.Game.Services.GetService<UIViewController>()
+                ?? throw new InvalidOperationException("MonoGame did not create an iOS view controller.");
+            var gameView = gameController.View
                 ?? throw new InvalidOperationException("MonoGame did not create an iOS view.");
             if (statusWindow.WindowScene is { } scene && gameWindow.WindowScene != scene)
                 gameWindow.WindowScene = scene;
             gameWindow.Frame = landscapeBounds;
+            // Establish the landscape root before MonoGame makes its window key.
+            gameWindow.RootViewController = gameController;
             gameView.Frame = gameWindow.Bounds;
             var displayRate = new IosFrameRate(session.Game, gameWindow, frameRate);
             session.AllowMobileDraw = displayRate.Apply;
@@ -549,19 +553,26 @@ public sealed class AppDelegate : UIApplicationDelegate
         session?.Dispose();
     }
 
-    private static Rectangle ReadSafeArea(Game game, Viewport viewport)
+    private static GameDisplayAreas ReadDisplayAreas(Game game, Viewport viewport)
     {
-        var view = game.Services.GetService<UIViewController>()?.View;
-        if (view is null || view.Bounds.Width <= 0 || view.Bounds.Height <= 0)
-            return new Rectangle(0, 0, viewport.Width, viewport.Height);
-        var insets = view.SafeAreaInsets;
-        var scaleX = viewport.Width / (double)view.Bounds.Width;
-        var scaleY = viewport.Height / (double)view.Bounds.Height;
+        var window = game.Services.GetService<UIWindow>();
+        if (window is null || window.Bounds.Width <= window.Bounds.Height || window.Bounds.Height <= 0)
+        {
+            var bounds = new Rectangle(0, 0, viewport.Width, viewport.Height);
+            return new(bounds, bounds);
+        }
+
+        // The window supplies the screen insets in landscape coordinates. The GL view
+        // may still carry its previous safe-area layout after it has been resized.
+        var insets = window.SafeAreaInsets;
+        var scaleX = viewport.Width / (double)window.Bounds.Width;
+        var scaleY = viewport.Height / (double)window.Bounds.Height;
         var left = (int)Math.Ceiling(insets.Left * scaleX);
         var right = (int)Math.Ceiling(insets.Right * scaleX);
         var top = (int)Math.Ceiling(insets.Top * scaleY);
         var bottom = (int)Math.Ceiling(insets.Bottom * scaleY);
-        return new Rectangle(left, top, viewport.Width - left - right, viewport.Height - top - bottom);
+        var safe = new Rectangle(left, top, viewport.Width - left - right, viewport.Height - top - bottom);
+        return new(safe, safe);
     }
 
     private (double X, double Y, double Z)? ReadAccelerometer()

@@ -19,7 +19,7 @@ internal readonly record struct ImmersiveFrame(RenderTarget2D Scene, RenderTarge
 #endif
 
 internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput, Func<int> updateCount,
-    Func<int>? screen, Func<Game, Viewport, Rectangle>? readSafeArea, Action<int?> cancelOriginalTouches,
+    Func<int>? screen, Func<Game, Viewport, GameDisplayAreas>? readDisplayAreas, Action<int?> cancelOriginalTouches,
     Action<string> log) : IDisposable
 {
     public const int TitleScreen = 6;
@@ -37,6 +37,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private SpriteBatch? presenter;
     private Viewport viewport;
     private Rectangle safeArea;
+    private Rectangle framingArea;
     private Vector2 renderScale = Vector2.One;
     private Rectangle scissor;
     private RenderTargetBinding[]? previousTargets;
@@ -94,15 +95,18 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         if (display.Width <= 0 || display.Height <= 0)
             return;
         var bounds = new Rectangle(0, 0, display.Width, display.Height);
-        var safe = Rectangle.Intersect(bounds, readSafeArea?.Invoke(game, display) ?? bounds);
-        if (safe.Width <= bounds.Width / 2 || safe.Height <= bounds.Height / 2)
-            safe = bounds; // UIKit can report a transient layout while its view is rotating.
-        var layoutChanged = safe != safeArea || display.Bounds != viewport.Bounds;
-        if (layoutChanged)
+        var areas = readDisplayAreas?.Invoke(game, display).ClipTo(bounds) ?? new GameDisplayAreas(bounds, bounds);
+        var (framing, safe) = areas;
+        var layoutChanged = framing != framingArea || display.Bounds != viewport.Bounds;
+        if (layoutChanged || safe != safeArea)
         {
             CancelTouches();
-            canvas = scaleToDisplay ? GameCanvas.Fit(display.Width, display.Height, safe) : new(display.Width, display.Height);
             safeArea = safe;
+        }
+        if (layoutChanged)
+        {
+            canvas = scaleToDisplay ? areas.FitCanvas(bounds) : new(display.Width, display.Height);
+            framingArea = framing;
         }
         viewport = display;
         scissor = device.ScissorRectangle;
@@ -133,7 +137,8 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
         }
 #endif
         if (scaleToDisplay && layoutChanged)
-            log($"Viewport {display.Width}x{display.Height}, safe area {safe}, game surface {width}x{height}.");
+            log($"Viewport {display.Width}x{display.Height}, framing area {framing}, touch area {safe}, " +
+                $"game canvas {canvas.Width}x{canvas.Height}, game surface {width}x{height}.");
         renderScale = new Vector2(width / (float)canvas.Width, height / (float)canvas.Height);
         var recreate = refreshSurface || target is null || target.GraphicsDevice != device ||
             target.Width != width || target.Height != height || requestedSamples != samples;

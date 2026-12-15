@@ -356,7 +356,7 @@ public class MainActivity : AndroidGameActivity
                 legacySavePath: Path.Combine(files, "Saves"),
                 probeOutput: File.Exists(Path.Combine(files, "ProbePresentation")) ? Path.Combine(files, "presentation") : null,
                 traceTouches: File.Exists(Path.Combine(files, "ProbeTouch")),
-                readAccelerometer: accelerometer is { } motion ? motion.Read : null, readSafeArea: ReadSafeArea,
+                readAccelerometer: accelerometer is { } motion ? motion.Read : null, readDisplayAreas: ReadDisplayAreas,
                 enhancedContent: upgrades.BuildContentOverrides(), enableEmulatedTouch: emulatedTouch,
                 enhancedSongPaths: upgrades.ImportedSongs.Select(song => song.Path), frameRate: frameRate);
             Android.Util.Log.Info("PortAndroidPlayer", "Created the game session.");
@@ -660,19 +660,38 @@ public class MainActivity : AndroidGameActivity
 #pragma warning restore CA1422, CS0618
     }
 
-    private static Rectangle ReadSafeArea(Game game, Viewport viewport)
+    private GameDisplayAreas ReadDisplayAreas(Game game, Viewport viewport)
     {
         var view = game.Services.GetService<View>();
+        var bounds = new Rectangle(0, 0, viewport.Width, viewport.Height);
         if (view is not { Width: > 0, Height: > 0, RootWindowInsets: { } insets })
-            return viewport.Bounds;
+            return new(bounds, bounds);
 
         var horizontal = viewport.Width / (double)view.Width;
         var vertical = viewport.Height / (double)view.Height;
-        var (left, top, right, bottom) = ReadInsets(insets);
-        var x = (int)Math.Ceiling(left * horizontal);
-        var y = (int)Math.Ceiling(top * vertical);
-        return new Rectangle(x, y, viewport.Width - x - (int)Math.Ceiling(right * horizontal),
-            viewport.Height - y - (int)Math.Ceiling(bottom * vertical));
+        var touch = ToViewport(ReadInsets(insets));
+#if ILOMILO_QUEST
+        return new(touch, touch);
+#else
+        if (IsInMultiWindowMode)
+            return new(touch, touch);
+
+        // System bars can appear over the fullscreen surface during a swipe. Keep the
+        // framing fixed and use those insets only to reject touches covered by the bars.
+        if (!OperatingSystem.IsAndroidVersionAtLeast(28) || insets.DisplayCutout is not { } cutout)
+            return new(bounds, touch);
+
+        var framing = ToViewport((cutout.SafeInsetLeft, cutout.SafeInsetTop, cutout.SafeInsetRight, cutout.SafeInsetBottom));
+        return new(framing, Rectangle.Intersect(framing, touch));
+#endif
+
+        Rectangle ToViewport((int Left, int Top, int Right, int Bottom) edges)
+        {
+            var x = (int)Math.Ceiling(edges.Left * horizontal);
+            var y = (int)Math.Ceiling(edges.Top * vertical);
+            return new Rectangle(x, y, viewport.Width - x - (int)Math.Ceiling(edges.Right * horizontal),
+                viewport.Height - y - (int)Math.Ceiling(edges.Bottom * vertical));
+        }
     }
 
     private static (int Left, int Top, int Right, int Bottom) ReadInsets(WindowInsets insets)

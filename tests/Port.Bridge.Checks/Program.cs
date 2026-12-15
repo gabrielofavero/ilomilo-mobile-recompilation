@@ -227,6 +227,15 @@ static void CheckExpandedCanvas()
     }
     Require(wide.PresentationScale(2620, 1200) == 2.5f && tablet.PresentationScale(1600, 1200) == 2f,
         "Both axes must use the same presentation scale");
+
+    var phone = new Rectangle(0, 0, 2622, 1206);
+    var landscapeSafeArea = new Rectangle(186, 0, 2250, 1146);
+    var coveredBySystemUi = new Rectangle(186, 186, 2250, 960);
+    var baseline = new GameDisplayAreas(landscapeSafeArea, landscapeSafeArea).ClipTo(phone);
+    var overlay = new GameDisplayAreas(landscapeSafeArea, coveredBySystemUi).ClipTo(phone);
+    Require(baseline.FitCanvas(phone) == new GameCanvas(1159, 533) &&
+        overlay.FitCanvas(phone) == baseline.FitCanvas(phone) && overlay.Touch == coveredBySystemUi,
+        "System UI can change the touchable area without zooming the landscape game out");
 }
 
 static void CheckOriginalTouchStates()

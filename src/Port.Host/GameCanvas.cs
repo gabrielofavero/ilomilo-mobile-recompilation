@@ -2,6 +2,21 @@ using Microsoft.Xna.Framework;
 
 namespace Port.Host;
 
+internal readonly record struct GameDisplayAreas(Rectangle Framing, Rectangle Touch)
+{
+    public GameDisplayAreas ClipTo(Rectangle bounds) =>
+        new(ClipArea(Framing, bounds), ClipArea(Touch, bounds));
+
+    public GameCanvas FitCanvas(Rectangle bounds) => GameCanvas.Fit(bounds.Width, bounds.Height, Framing);
+
+    private static Rectangle ClipArea(Rectangle area, Rectangle bounds)
+    {
+        var clipped = Rectangle.Intersect(bounds, area);
+        // A native layout can briefly report a mismatched size during rotation.
+        return clipped.Width > bounds.Width / 2 && clipped.Height > bounds.Height / 2 ? clipped : bounds;
+    }
+}
+
 internal sealed record GameCanvas(int Width, int Height)
 {
     public const int OriginalWidth = 800;

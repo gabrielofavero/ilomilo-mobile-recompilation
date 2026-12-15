@@ -36,7 +36,7 @@ internal sealed class OriginalGameSession : IDisposable
     public OriginalGameSession(string payload, string logPath, string savePath, bool desktop = false,
         string? probeOutput = null, bool traceTouches = false,
         Func<(double X, double Y, double Z)?>? readAccelerometer = null,
-        Func<Game, Viewport, Rectangle>? readSafeArea = null,
+        Func<Game, Viewport, GameDisplayAreas>? readDisplayAreas = null,
         IReadOnlyDictionary<string, byte[]>? enhancedContent = null,
         bool enableEmulatedTouch = false, IEnumerable<string>? enhancedSongPaths = null, string? legacySavePath = null
 #if ANDROID || IOS
@@ -127,7 +127,7 @@ internal sealed class OriginalGameSession : IDisposable
                 ?? throw new MissingFieldException(entry.FullName, "clk");
             presentation = new GamePresentation(scaleToDisplay,
                 probeOutput, () => (int)clock!.GetValue(Game)!,
-                screen is null ? null : GetScreen, readSafeArea, CancelOriginalTouches, gameLog.WriteLine);
+                screen is null ? null : GetScreen, readDisplayAreas, CancelOriginalTouches, gameLog.WriteLine);
         }
         bridge = new BridgeSession(hasAccelerometer: readAccelerometer is not null)
         {

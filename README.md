@@ -34,7 +34,7 @@ Since this project is licensed under GPL-2.0, you are free to fork this reposito
 Download and install the package for your phone from the [releases section](https://github.com/gabrielofavero/ilomilo-mobile-recompilation/releases). Have your game files on your phone for the first launch. On import, your alternatives are:
 
 - **File picker:** Tap **Choose XAP** and select your game XAP. You can also tap **Choose Textures** to pick one optional package. Tap **Begin Import** when ready.
-- **Folders:** On iOS, open **Files**, then **On My iPhone** or **On My iPad**, and copy your files directly into **ilomilo**. On Android/Quest, copy them directly into `Android/data/org.ilomilo.recompilation/files/Documents/`. If the folder is missing, launch ilomilo once. If the installer is already open, tap **Rescan Documents**.
+- **Folders:** On iOS, open **Files**, then **On My iPhone** or **On My iPad**, and copy your files directly into **ilomilo**. On Android, use `Android/data/org.ilomilo.recompilation/files/Documents/`. On Quest, use `Android/data/org.ilomilo.mobile.quest/files/Documents/`. If the folder is missing, launch ilomilo once to create it. After copying the files, close and reopen the app if it was already running.
 
 Now, about the assets:
 

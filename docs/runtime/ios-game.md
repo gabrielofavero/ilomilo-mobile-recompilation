@@ -25,7 +25,7 @@ Tap **Choose XAP** to select the verified ilomilo v1.2.0.0 XAP in Files. **Choos
 
 The importer rotates between portrait and landscape. Files opens full-screen and the buttons stack when space is limited. Gameplay starts in landscape and supports both landscape orientations.
 
-To use the folder scan, put one `.xap` and any optional packages directly in **Files → On My iPhone** or **On My iPad → ilomilo**, then tap **Rescan Documents**. You can also copy the XAP into Documents via Xcode.
+To use the startup scan, put one `.xap` and any optional packages directly in **Files → On My iPhone** or **On My iPad → ilomilo**, then open the app. If it was already running, close and reopen it. You can also copy the XAP into Documents via Xcode.
 
 ```sh
 xcrun devicectl device copy to --device "$game_device" --domain-type appDataContainer \

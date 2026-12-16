@@ -162,7 +162,6 @@ public class MainActivity : AndroidGameActivity
         ShowStatus(packages.DescribeSelections(message, selectedDonorName),
             ("Choose XAP", () => PickPackage(PickXap)),
             ("Choose Textures", () => PickPackage(PickDonor)),
-            ("Rescan Documents", () => _ = PrepareGame("Checking Documents…")),
             ("Begin Import", packages.SelectedXap is null ? null : () => _ = PrepareGame("Preparing ilomilo…", useSelection: true)));
     }
 
@@ -185,7 +184,7 @@ public class MainActivity : AndroidGameActivity
         {
             pickerRequest = 0;
             ShowImportOptions("A system file picker is unavailable. Add the packages to the app’s Documents folder, " +
-                "then choose Rescan Documents.");
+                "then close and reopen ilomilo.");
         }
     }
 

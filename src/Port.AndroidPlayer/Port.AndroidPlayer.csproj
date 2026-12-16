@@ -5,7 +5,7 @@
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ApplicationId>org.ilomilo.recompilation</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
-    <ApplicationVersion>23</ApplicationVersion>
+    <ApplicationVersion>24</ApplicationVersion>
     <ApplicationDisplayVersion>$(IlomiloReleaseVersion)</ApplicationDisplayVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'android-x64' Or '$(RuntimeIdentifiers)' == 'android-x64'">$(MSBuildProjectDirectory)/packages.emulator.lock.json</NuGetLockFilePath>
@@ -31,7 +31,7 @@
     <AndroidManifest>Quest/AndroidManifest.xml</AndroidManifest>
     <ApplicationId>org.ilomilo.mobile.quest</ApplicationId>
     <ApplicationTitle>ilomilo</ApplicationTitle>
-    <ApplicationVersion>15</ApplicationVersion>
+    <ApplicationVersion>16</ApplicationVersion>
     <ApplicationDisplayVersion>$(IlomiloReleaseVersion)</ApplicationDisplayVersion>
     <IlomiloAndroidApkName>ilomilo-quest-$(ApplicationDisplayVersion)-arm64-v8a</IlomiloAndroidApkName>
     <IlomiloQuestNativeDir>$(MSBuildProjectDirectory)/../../out/android-quest/arm64-v8a</IlomiloQuestNativeDir>

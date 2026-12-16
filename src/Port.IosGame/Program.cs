@@ -154,12 +154,11 @@ public sealed class AppDelegate : UIApplicationDelegate
         if (message == StartupPackages.MissingXap)
         {
             message = "Add your ilomilo v1.2.0.0 XAP and optional textures in Files under On My iPhone or On My iPad → ilomilo, " +
-                "or choose them below and tap Begin Import.";
+                "then close and reopen ilomilo. You can also choose the files below and tap Begin Import.";
         }
         ShowStatus(packages.DescribeSelections(message, selectedDonorName),
             ("Choose XAP", () => PickPackage(isXap: true)),
             ("Choose Textures", () => PickPackage(isXap: false)),
-            ("Rescan Documents", () => _ = PrepareAndStart("Checking Documents…")),
             ("Begin Import", packages.SelectedXap is null ? null : () => _ = PrepareAndStart("Preparing ilomilo…", useSelection: true)));
     }
 

@@ -30,7 +30,7 @@ When the app cannot find a playable XAP, tap **Choose XAP** and select the verif
 
 The importer follows Android’s rotation setting, stacks its buttons in narrow windows, and opens the system document picker. The game requests landscape when it starts. Android can override its orientation in some windowing modes. [Android activity orientation](https://developer.android.com/reference/android/app/Activity#setRequestedOrientation(int))
 
-To use the directory scan, put the XAP and any optional packages directly in `Android/data/org.ilomilo.recompilation/files/Documents/` and tap **Rescan Documents**. A Documents XAP offers **Keep XAP** and **Delete XAP** after import. A file selected through the picker stays in its original location. Further launches load installed content from app storage and offer any new enhancements found in Documents.
+To use the startup scan, put the XAP and any optional packages directly in `Android/data/org.ilomilo.recompilation/files/Documents/`, then open ilomilo. If it was already running, close and reopen it. A Documents XAP offers **Keep XAP** and **Delete XAP** after import. A file selected through the picker stays in its original location. Further launches load installed content from app storage and offer any new enhancements found in Documents.
 
 The app checks for enhancements silently at startup. If it finds new upgrades, it offers to import them before the game starts.
 
@@ -78,7 +78,7 @@ adb -s "$serial" shell "echo $sha | run-as $app sh -c 'cat > $root/current.tmp'"
 adb -s "$serial" shell run-as "$app" mv "$root/current.tmp" "$root/current"
 ```
 
-Open **ilomilo**. If the app was opened before the payload was staged, tap **Rescan Documents** in build 13 or **Retry** in build 12. Saves live in `Android/data/org.ilomilo.recompilation/files/Documents/Saves/`. On the first launch after updating, the game copies valid saves from its old internal `files/Saves/` directory and preserves the originals. A valid save already in Documents takes priority. Close the game before copying the folder to or from another device.
+Open **ilomilo**. If the app was open while the payload was staged, close and reopen it. Saves live in `Android/data/org.ilomilo.recompilation/files/Documents/Saves/`. On the first launch after updating, the game copies valid saves from its old internal `files/Saves/` directory and preserves the originals. A valid save already in Documents takes priority. Close the game before copying the folder to or from another device.
 
 ```sh
 adb -s "$serial" shell run-as "$app" cat files/game.log

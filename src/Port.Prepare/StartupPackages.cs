@@ -3,7 +3,7 @@ namespace Port.Prepare;
 public sealed class StartupPackages(string support, string configuration)
 {
     public const string MissingXap = "No game XAP found in the app’s Documents folder. Add your ilomilo v1.2.0.0 .xap there, " +
-        "or choose your XAP and optional texture package below, then tap Begin Import.";
+        "then close and reopen ilomilo. You can also choose your XAP and optional texture package below and tap Begin Import.";
     public const string ManualSetup = "Choose your game XAP and any optional texture package, then tap Begin Import.";
 
     private readonly string selectedXap = Path.Combine(support, ".selected.xap");

@@ -69,7 +69,7 @@ internal sealed class QuestPresentation : IDisposable
         presentation.BeginImmersiveDraw = Begin;
         presentation.EndImmersiveDraw = Present;
         presentation.ReadImmersiveTouches = () => presentation.IsGameplay && !menuAnchored
-            ? cameraSwipe.Read(cameraStick) : pointer.Read();
+            ? (cameraSwipe.Read(cameraStick), false) : (pointer.Read(), menuAnchored && !presentation.IsSplash);
         presentation.ReadImmersiveGamePad = () => presentation.IsGameplay ? gamePad : default;
     }
 
@@ -368,8 +368,16 @@ internal sealed class QuestPresentation : IDisposable
             }
             if (!scene.Splash && fade == 1)
                 ResetSplash();
+            var region = scene.UiRegion;
+            if (!scene.Splash && fade == 1)
+            {
+                // Sample the extra space the expanded canvas rendered around the original menu.
+                var size = new Vector2(region.Z, region.W) / GamePresentation.ImmersiveMenuScale;
+                var origin = (Vector2.One - size) / 2;
+                region = new Vector4(origin.X, origin.Y, size.X, size.Y);
+            }
             var ui = new UiFrame(panel, TextureName(menu),
-                scene.Splash ? 1u : 0u, QuestPanel.Width, QuestPanel.Height, scene.UiRegion, backgroundMode, fade);
+                scene.Splash ? 1u : 0u, QuestPanel.Width, QuestPanel.Height, region, backgroundMode, fade);
             var result = Submit(native, TextureName(scene.Scene), in ui, rayLengths.X, rayLengths.Y);
             if (result == -2)
             {

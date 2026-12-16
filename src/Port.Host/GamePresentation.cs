@@ -49,6 +49,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private bool refreshSurface;
     private int requestedSamples;
 #if ILOMILO_QUEST
+    public const float ImmersiveMenuScale = 0.75f;
     private readonly Stack<UiBinding> uiBindings = new();
     private RenderTarget2D? menuLayer, hiddenUiLayer, activeUiLayer;
     private bool usedMenu;
@@ -96,6 +97,16 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
             return;
         var bounds = new Rectangle(0, 0, display.Width, display.Height);
         var areas = readDisplayAreas?.Invoke(game, display).ClipTo(bounds) ?? new GameDisplayAreas(bounds, bounds);
+#if ILOMILO_QUEST
+        if (BeginImmersiveDraw is not null)
+        {
+            // Match the wider mobile framing with a stable inset on the immersive surface.
+            const float inset = (1 - ImmersiveMenuScale) / 2;
+            var framingBounds = bounds;
+            framingBounds.Inflate(-(int)MathF.Ceiling(bounds.Width * inset), -(int)MathF.Ceiling(bounds.Height * inset));
+            areas = areas with { Framing = framingBounds };
+        }
+#endif
         var (framing, safe) = areas;
         var layoutChanged = framing != framingArea || display.Bounds != viewport.Bounds;
         if (layoutChanged || safe != safeArea)
@@ -246,7 +257,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     public bool SkipWindowPresent { get; set; }
     public Func<Point?>? BeginImmersiveDraw { get; set; }
     public Action<ImmersiveFrame>? EndImmersiveDraw { get; set; }
-    public Func<TouchCollection>? ReadImmersiveTouches { get; set; }
+    public Func<(TouchCollection Touches, bool FromPanel)>? ReadImmersiveTouches { get; set; }
     public Func<GamePadState>? ReadImmersiveGamePad { get; set; }
     public bool IsGameplay => screen?.Invoke() == GameplayScreen;
     public bool IsTitle => screen?.Invoke() == TitleScreen;
@@ -378,10 +389,11 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
 #if ILOMILO_QUEST
         if (ReadImmersiveTouches is { } read)
         {
-            var size = new Vector2(GameCanvas.OriginalWidth, GameCanvas.OriginalHeight);
-            return touchInput.Map(read(), screen?.Invoke(),
-                position => position * size, new Rectangle(0, 0, GameCanvas.OriginalWidth, GameCanvas.OriginalHeight),
-                position => position);
+            var (immersiveTouches, fromPanel) = read();
+            var originalSize = new Vector2(GameCanvas.OriginalWidth, GameCanvas.OriginalHeight);
+            var panelSize = fromPanel ? originalSize / ImmersiveMenuScale : originalSize;
+            return touchInput.Map(immersiveTouches, screen?.Invoke(), position => position, new Rectangle(0, 0, 1, 1),
+                position => (position - new Vector2(0.5f)) * panelSize + originalSize / 2);
         }
 #endif
         if (viewport.Width <= 0 || viewport.Height <= 0 || TouchPanel.DisplayWidth <= 0 || TouchPanel.DisplayHeight <= 0)

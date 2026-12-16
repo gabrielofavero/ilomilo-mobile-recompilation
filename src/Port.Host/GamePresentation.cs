@@ -49,7 +49,7 @@ internal sealed class GamePresentation(bool scaleToDisplay, string? probeOutput,
     private bool refreshSurface;
     private int requestedSamples;
 #if ILOMILO_QUEST
-    public const float ImmersiveMenuScale = 0.75f;
+    public const float ImmersiveMenuScale = 0.7125f;
     private readonly Stack<UiBinding> uiBindings = new();
     private RenderTarget2D? menuLayer, hiddenUiLayer, activeUiLayer;
     private bool usedMenu;

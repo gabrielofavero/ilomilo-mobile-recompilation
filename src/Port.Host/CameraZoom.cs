@@ -4,9 +4,15 @@ namespace Port.Host;
 
 internal sealed class CameraZoom
 {
+#if ILOMILO_QUEST
+    private const float ClosestStop = 0.9f;
+#else
+    private const float ClosestStop = 1f;
+#endif
+
     // The touch build zooms by pinching between these accumulated pinch distances. Zero is the
-    // widest camera framing and one is the closest, so the cycle starts fully zoomed out.
-    private static readonly float[] Stops = [0f, 0.5f, 1f];
+    // widest camera framing, so the cycle starts fully zoomed out.
+    private static readonly float[] Stops = [0f, 0.5f, ClosestStop];
     private readonly FieldInfo zoom;
     private int stop = -1;
 

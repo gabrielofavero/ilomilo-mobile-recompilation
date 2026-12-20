@@ -60,3 +60,66 @@ function build-ios {
         Pop-Location
     }
 }
+
+function Show-IlomiloBuildFreeSpace {
+    $paths = @($script:IlomiloPortRoot, [IO.Path]::GetTempPath())
+    if ($IsWindows) {
+        foreach ($path in $paths) {
+            $drive = (Get-Item -LiteralPath $path -ErrorAction Stop).PSDrive
+            Write-Host ('{0} - {1:N2} GiB free' -f $path, ($drive.Free / 1GB))
+        }
+    } else {
+        & df -h @paths
+        if ($LASTEXITCODE -ne 0) { throw 'Could not check free space for the build.' }
+    }
+}
+
+function build-android {
+    [CmdletBinding()]
+    param(
+        [ValidateSet('android-arm64', 'android-x64')][string]$Rid = 'android-arm64',
+        [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
+        [string]$DotNet,
+        [string]$AndroidSdk = $env:ANDROID_HOME,
+        [switch]$NoRestore
+    )
+
+    $root = $script:IlomiloPortRoot
+    if (!$DotNet) {
+        $localDotNet = if ($IsWindows) {
+            Join-Path $root 'out/toolchains/dotnet/dotnet.exe'
+        } else {
+            Join-Path $root 'out/tooling/dotnet/dotnet'
+        }
+        $DotNet = if (Test-Path -LiteralPath $localDotNet) { $localDotNet } else { 'dotnet' }
+    }
+    $DotNet = (Get-Command $DotNet -CommandType Application -ErrorAction Stop).Source
+    if (!$AndroidSdk -and $IsWindows) { $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
+
+    Show-IlomiloBuildFreeSpace
+    $key = Join-Path $root 'out/smoke/android/debug.keystore'
+    Push-Location -LiteralPath $root
+    try {
+        $buildArguments = @('build', 'src/Port.AndroidPlayer', '-c', $Configuration, '-r', $Rid.ToLowerInvariant(),
+            '-p:RestoreLockedMode=true', "-p:_ApkDebugKeyStore=$key")
+        if ($AndroidSdk) { $buildArguments += "-p:AndroidSdkDirectory=$AndroidSdk" }
+        if ($NoRestore) { $buildArguments += '--no-restore' }
+        & $DotNet @buildArguments
+        if ($LASTEXITCODE -ne 0) { throw 'The Android APK build failed.' }
+    } finally {
+        Pop-Location
+    }
+}
+
+function build-quest {
+    [CmdletBinding()]
+    param(
+        [string]$DotNet,
+        [string]$AndroidSdk,
+        [string]$Ndk
+    )
+
+    if (!$IsWindows) { throw 'The Quest build script requires Windows and the Windows Android NDK.' }
+    Show-IlomiloBuildFreeSpace
+    & (Join-Path $script:IlomiloPortRoot 'scripts/build-quest.ps1') @PSBoundParameters
+}

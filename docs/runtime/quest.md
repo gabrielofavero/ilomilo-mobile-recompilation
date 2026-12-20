@@ -26,7 +26,14 @@ The soundtrack follows the game's active song. The Quest host downmixes the impo
 
 ## Build and sideload
 
-Run `./scripts/build-quest.ps1` from PowerShell. It uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned OpenXR loader, cgltf header, and Basis Universal source archive, then builds and verifies the signed APK at `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/org.ilomilo.mobile.quest-Signed.apk`. [Android build prerequisites](android-game.md#build-and-stage)
+Run the dev command from PowerShell on Windows.
+
+```powershell
+. ./dev.ps1
+build-quest
+```
+
+It runs `scripts/build-quest.ps1`, which uses the Android workload, SDK Build Tools 36.1.0, NDK and existing ARM64 WMA decoder. It verifies the pinned OpenXR loader, cgltf header, and Basis Universal source archive, then builds and verifies the signed APK at `src/Port.AndroidPlayer/bin/quest/Release/net10.0-android36.0/android-arm64/org.ilomilo.mobile.quest-Signed.apk`. [Android build prerequisites](android-game.md#build-and-stage)
 
 Sideload the APK to your headset, then open **Library → Unknown Sources → ilomilo**. On first launch, the app opens its setup panel. Import the verified ilomilo v1.2.0.0 XAP with **Choose XAP** and **Begin Import**. The setup activity opens the immersive view when preparation finishes. [Meta sideloading guide](https://developers.meta.com/vr/documentation/android-apps/enable-developer-mode/)
 

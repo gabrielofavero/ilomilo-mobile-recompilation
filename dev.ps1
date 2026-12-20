@@ -106,6 +106,8 @@ function build-android {
         if ($NoRestore) { $buildArguments += '--no-restore' }
         & $DotNet @buildArguments
         if ($LASTEXITCODE -ne 0) { throw 'The Android APK build failed.' }
+        $apk = Join-Path $root "src/Port.AndroidPlayer/bin/$Configuration/net10.0-android36.0/$Rid/org.ilomilo.recompilation-Signed.apk"
+        Write-Host "APK: $((Get-Item -LiteralPath $apk -ErrorAction Stop).FullName)"
     } finally {
         Pop-Location
     }

@@ -114,3 +114,4 @@ if ($LASTEXITCODE -or !($manifest -match '"com\.oculus\.intent\.category\.VR"') 
     throw 'The Quest APK is missing an immersive launch category.'
 }
 Get-FileHash $apk -Algorithm SHA256
+Write-Host "APK: $((Get-Item -LiteralPath $apk -ErrorAction Stop).FullName)"

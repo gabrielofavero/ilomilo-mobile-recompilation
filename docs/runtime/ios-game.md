@@ -13,11 +13,25 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 mkdir -p out/deps/cache
 curl -fL https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz \
   -o out/deps/cache/ffmpeg-8.0.1.tar.xz
+```
+
+In PowerShell on macOS, run the dev command from the repository root.
+
+```powershell
+. ./dev.ps1
+build-ios
+```
+
+Use `-NoRestore` when the project's locked dependencies are already restored and you need an offline build. The command checks the Xcode version by default. Use `-SkipXcodeVersionCheck` to opt out for a local build with a different Xcode version.
+
+With the pinned `dotnet` on your shell path, you can also build the project directly.
+
+```sh
 dotnet build src/Port.IosGame -c Release -r ios-arm64 -p:RestoreLockedMode=true \
   -p:EnableCodeSigning=false -p:BuildIpa=true
 ```
 
-The Release build exports `out/builds/ios/ilomilo-1.0.0-arm64-ios.ipa` for sideloading. Sign and install it through the existing Sideloadly workflow. [iOS installation](../foundation/smoke-hosts.md#ios-arm64)
+The Release build writes the unsigned device package to `out/builds/ios/ilomilo.ipa`. Sign and install it through the existing Sideloadly workflow. [iOS installation](../foundation/smoke-hosts.md#ios-arm64)
 
 ## First-launch import
 

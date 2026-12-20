@@ -113,6 +113,18 @@ function build-android {
     }
 }
 
+function build-android-x64 {
+    [CmdletBinding()]
+    param(
+        [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
+        [string]$DotNet,
+        [string]$AndroidSdk,
+        [switch]$NoRestore
+    )
+
+    build-android -Rid android-x64 @PSBoundParameters
+}
+
 function build-quest {
     [CmdletBinding()]
     param(

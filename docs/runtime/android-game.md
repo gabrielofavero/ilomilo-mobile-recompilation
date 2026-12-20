@@ -17,10 +17,10 @@ Use the pinned Android SDK and debug keystore from the smoke host guide. Build e
 ```powershell
 . ./dev.ps1
 build-android
-build-android -Rid android-x64 -Configuration Debug
+build-android-x64 -Configuration Debug
 ```
 
-The default builds a Release ARM64 APK. Use `-Rid android-x64` for the x64 emulator and `-NoRestore` when the locked dependencies are already restored.
+The default builds a Release ARM64 APK. Use `build-android-x64` for the x64 emulator and `-NoRestore` when the locked dependencies are already restored.
 
 The SDK resolves the CoreCLR runtime pack for the selected RID. Build 8 used the same runtime through an explicit build option.
 

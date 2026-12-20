@@ -36,8 +36,13 @@ internal static class QuestOverlayAssembly
             clear.OpCode = OpCodes.Call;
             clear.Operand = Hook(nameof(FrameworkCompatibility.ClearOriginalScene));
         }
-        // The Quest compositor fades the last splash in place with the title scene.
+        // Hide the title's legal line and let the Quest compositor fade the last splash in place.
         var titleLegal = Calls(draw, "a.bw", "a", 0, expected: 1)[0];
+        if (titleLegal.OpCode != OpCodes.Call ||
+            titleLegal.Operand is not MethodReference { HasThis: false, ReturnType.MetadataType: MetadataType.Void })
+            throw new InvalidDataException("The Quest overlay cannot find the title legal text draw.");
+        titleLegal.OpCode = OpCodes.Nop;
+        titleLegal.Operand = null;
         var titleSpritesEnd = ends.First(instruction => instruction.Offset > titleLegal.Offset);
         var loadTitleBatch = titleSpritesEnd.Previous;
         if (loadTitleBatch.OpCode != OpCodes.Ldsfld ||

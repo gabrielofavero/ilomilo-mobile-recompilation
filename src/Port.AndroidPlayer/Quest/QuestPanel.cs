@@ -8,13 +8,15 @@ internal readonly record struct QuestPanel(Quaternion Orientation, Vector3 Posit
 {
     public const float Width = 1.6f;
     public const float Height = Width * (480f / 800f);
-    private const float Distance = 2.2f;
+    private const float SplashDistance = 2.2f;
+    private const float MenuDistance = SplashDistance * 0.75f;
 
-    public static QuestPanel At(Vector3 position, Vector3 forward) =>
-        new(OrientationOf(forward), position + forward * Distance);
-
-    public static QuestPanel InFront(Vector3 head, Quaternion rotation) =>
-        At(head, Vector3.Transform(Vector3.Forward, rotation));
+    public static QuestPanel InFront(Vector3 head, Quaternion rotation, bool splash)
+    {
+        var forward = Vector3.Transform(Vector3.Forward, rotation);
+        var distance = splash ? SplashDistance : MenuDistance;
+        return new(OrientationOf(forward), head + forward * distance);
+    }
 
     private static Quaternion OrientationOf(Vector3 forward)
     {

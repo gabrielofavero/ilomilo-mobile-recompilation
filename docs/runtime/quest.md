@@ -2,7 +2,7 @@
 
 The original title scenery and levels fill the headset view and respond to head movement. MonoGame draws the game once using the centered headset view and OpenXR reprojects it to both eyes. Each eye renders the tracked controller models and pointing rays from its own pose.
 
-Build 4 presents menus and loading interfaces on a world-fixed panel. The HUD follows the headset on its own layer, and startup splashes use a panel with a white surround. The panels open 2.2 meters away with a width of 1.6 meters. The Quest host adds the draw hooks to a copy of the prepared engine next to the original import, so an update can load the existing game files and localization resources.
+Build 4 presents menus and loading interfaces on a world-fixed panel. The HUD follows the headset on its own layer, and startup splashes use a panel with a white surround. Menu panels open 1.65 meters away, and startup splashes open 2.2 meters away. Both have a width of 1.6 meters. The Quest host adds the draw hooks to a copy of the prepared engine next to the original import, so an update can load the existing game files and localization resources.
 
 Build 5 requests eye swapchains at 125% of OpenXR's recommended dimensions, within the runtime and graphics limits. On the standard Quest 3 recommendation of 1680×1760, this requests 2100×2200 per eye. The shared scene renders into its own texture. Its size accounts for the portion each eye samples, so the scene can supply the eye buffers with that pixel density. The menu and HUD keep separate Android-window-sized textures. [Meta render scale documentation](https://developers.meta.com/vr/essentials/render-scale/)
 
@@ -16,7 +16,7 @@ Build 9 adds the **X** display-mode switch and the **Y** zoom cycle. Mixed Reali
 
 Each screen picks its own mixed reality backdrop. The level and pause menus draw the scene over passthrough, so the geometry, characters and props stay 3D. The main menu and loading screens keep their floating interface, and the title draws the animated logo and props over the room. The startup splashes keep their white surround. The app saves the display mode after OpenXR confirms a change and restores it on the next launch or session restart. **X** leaves Full VR active and logs one message when the headset reports no passthrough support.
 
-The title uses the game's live scene camera, and the Quest build places the `cutscenes/ilomilologo` lettering and its animated props nine game units forward. The copyright line stays in the scene target. The final startup splash fades out in place on its panel while the title fades in over 0.75 seconds.
+The title uses the game's live scene camera, and the Quest build places the `cutscenes/ilomilologo` lettering and its animated props nine game units forward. The copyright line is hidden. The final startup splash fades out in place on its panel while the title fades in over 0.75 seconds.
 
 **Y** writes the original pinch-zoom accumulator in the touch HUD class, which the level update already applies to the camera. Each press moves to the next fixed stop - widest framing, midpoint, then closest - and wraps, so the first press zooms fully out. The pinch pads themselves are never touched, so their reset does not fight the chosen stop.
 

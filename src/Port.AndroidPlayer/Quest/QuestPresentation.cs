@@ -148,7 +148,7 @@ internal sealed class QuestPresentation : IDisposable
             SampleModeControls(frame.Focused != 0);
             var recentered = frame.Recentered != 0;
             if (!menuAnchored || recentered || wasSplash != presentation.IsSplash)
-                menuPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation);
+                menuPanel = QuestPanel.InFront(frame.Head.Position, frame.Head.Orientation, presentation.IsSplash);
             wasSplash = presentation.IsSplash;
             if (frame.Focused != 0)
             {
